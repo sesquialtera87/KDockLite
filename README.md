@@ -30,7 +30,7 @@ KDockLite is distributed through [JitPack](https://jitpack.io/#sesquialtera87/KD
 <dependency>
     <groupId>com.github.sesquialtera87</groupId>
     <artifactId>KDockLite</artifactId>
-    <version>2.0.1</version>
+    <version>2.0.2</version>
 </dependency>
 ```
 
@@ -42,7 +42,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.sesquialtera87:KDockLite:2.0.1")
+    implementation("com.github.sesquialtera87:KDockLite:2.0.2")
 }
 ```
 

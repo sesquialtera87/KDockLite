@@ -3,10 +3,16 @@
 All notable changes to this project are documented in this file.
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-12
+
+### Fixed
+- JitPack build: added `jitpack.yml` to build with JDK 17 (JitPack defaults to JDK 8, which
+  Kotlin 2.5 no longer supports and which cannot compile `--release 17`).
+
 ## [2.0.1] - 2026-12-12
 
 ### Fixed
-- The 2.0.0 tag did not build (and therefore was not available on JitPack): a regression test
+- The 2.0.0 tag did not build: a regression test
   still used `Pair` instead of `DockInfo`.
 
 ## [2.0.0] - 2026-12-12
