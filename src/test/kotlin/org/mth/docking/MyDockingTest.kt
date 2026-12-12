@@ -154,8 +154,8 @@ private fun createAndShowDemo() {
 
     // La factory crea ogni dock una sola volta e lo riusa nei ripristini del layout
     val registry = mutableMapOf<String, DemoTool>()
-    val factory: (String) -> DockInfo? = { id ->
-        dockCatalog[id]?.let { create -> registry.getOrPut(id, create).let { it to it.preferredLocation } }
+    val factory = DockFactory { id ->
+        dockCatalog[id]?.let { create -> registry.getOrPut(id, create).let { it at it.preferredLocation } }
     }
 
     val editor = JTextArea(
@@ -174,7 +174,7 @@ private fun createAndShowDemo() {
         """.trimMargin()
     ).apply { margin = java.awt.Insets(12, 14, 12, 14) }
 
-    val workspace = Workspace.WorkspaceBuilder()
+    val workspace = Workspace.builder()
         .setCentralComponent(JScrollPane(editor))
         .southDockVisible(true)
         .southDockLocation(SOUTH_WEST)
@@ -183,7 +183,7 @@ private fun createAndShowDemo() {
         .dock("structure.view", WEST)
         .dock("events.view", SOUTH)
         .dock("properties.view", EAST)
-        .setSingleDockFactory(factory)
+        .dockFactory(factory)
         .build()
 
     // ---------------------------------------------------------------- eventi
