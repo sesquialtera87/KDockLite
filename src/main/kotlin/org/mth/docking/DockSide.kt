@@ -27,6 +27,7 @@ import com.formdev.flatlaf.extras.components.FlatButton
 import com.formdev.flatlaf.extras.components.FlatSplitPane
 import com.formdev.flatlaf.extras.components.FlatToggleButton
 import com.formdev.flatlaf.extras.components.FlatToolBar
+import com.formdev.flatlaf.util.UIScale
 import java.awt.*
 import java.awt.event.*
 import java.beans.PropertyChangeListener
@@ -57,10 +58,31 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
     val docks: Set<AbstractDock> = Collections.unmodifiableSet(dockSet)
 
     /** The toolbar hosting the toggle buttons of the docks. */
-    val toolBar: FlatToolBar = FlatToolBar().apply {
+    val toolBar: FlatToolBar = object : FlatToolBar() {
+        override fun getPreferredSize(): Dimension = super.getPreferredSize().also(::ensureDropArea)
+
+        override fun getMinimumSize(): Dimension = super.getMinimumSize().also(::ensureDropArea)
+
+        override fun paintChildren(g: Graphics) {
+            super.paintChildren(g)
+            paintDropIndicator(g)
+        }
+    }.apply {
         setOrientation(FlatToolBar.VERTICAL)
         setLayout(BoxLayout(this, BoxLayout.Y_AXIS))
     }
+
+    /**
+     * Insertion index highlighted while a toolbar button is dragged over this side (`-1` when none).
+     * It refers to the dock order, the dragged dock included.
+     */
+    internal var dropIndex: Int = -1
+        set(value) {
+            if (field != value) {
+                field = value
+                toolBar.repaint()
+            }
+        }
 
     /** The dock currently displayed inside this side panel, if any. */
     var activeDock: AbstractDock? = null
@@ -124,8 +146,10 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
      * side it is moved here. Docks whose id is already used by another dock of the workspace are refused.
      * @param dock The dock to mount.
      * @param fire Whether the [AbstractDock.onDock] (and possibly [AbstractDock.onUndock]) hooks are invoked.
+     * @param index Position of the dock inside the toolbar; a negative or too large value appends it.
      */
-    fun addDock(dock: AbstractDock, fire: Boolean = true) = onEdt {
+    @JvmOverloads
+    fun addDock(dock: AbstractDock, fire: Boolean = true, index: Int = -1) = onEdt {
         if (dock.side === this) return@onEdt
 
         if (workspace.docks.any { it.id == dock.id && it !== dock }) {
@@ -136,7 +160,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         dock.side?.removeDock(dock, fire)
 
         dock.side = this
-        dockSet.add(dock)
+        insertOrdered(dock, index)
         dock.setUpDock()
         buttons[dock] = createDockButton(dock, this)
         workspace.registerAccelerator(dock)
@@ -152,6 +176,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
      * @param dock The dock to remove.
      * @param fire Whether the lifecycle hooks are invoked.
      */
+    @JvmOverloads
     fun removeDock(dock: AbstractDock, fire: Boolean = true) = onEdt {
         if (dock.side !== this) return@onEdt
 
@@ -332,8 +357,10 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
      * it is displayed on the new side too.
      * @param dock The dock to move.
      * @param location Target side (WEST, EAST, SOUTH).
+     * @param index Position of the dock inside the target toolbar; a negative value appends it.
      */
-    fun move(dock: AbstractDock, location: Int) {
+    @JvmOverloads
+    fun move(dock: AbstractDock, location: Int, index: Int = -1) {
         require(isDockLocation(location)) { "Invalid side location: $location" }
 
         onEdt {
@@ -348,14 +375,119 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
             val target = workspace.sideAt(location)
 
             removeDock(dock)
-            target.addDock(dock)
+            target.addDock(dock, index = index)
             workspace.fireDockEvent(DockEventType.MOVED, dock, oldLocation = sideLocation, newLocation = location)
 
             if (wasVisible) target.showComponent(dock)
         }
     }
 
+    /**
+     * Changes the position of a dock inside this side (and its toolbar).
+     * @param dock A dock of this side.
+     * @param index The new position, clamped to the valid range.
+     */
+    fun reorderDock(dock: AbstractDock, index: Int) = onEdt {
+        if (dock.side !== this) return@onEdt
+
+        val order = dockSet.toMutableList()
+        val from = order.indexOf(dock)
+        val to = index.coerceIn(0, order.size - 1)
+        if (from == to) return@onEdt
+
+        order.removeAt(from)
+        order.add(to, dock)
+        dockSet.clear()
+        dockSet.addAll(order)
+        rebuildToolbar()
+
+        workspace.fireDockEvent(DockEventType.REORDERED, dock, oldLocation = sideLocation, newLocation = sideLocation)
+    }
+
     // ---------------------------------------------------------------------------------------------
+
+    private fun insertOrdered(dock: AbstractDock, index: Int) {
+        if (index < 0 || index >= dockSet.size) {
+            dockSet.add(dock)
+            return
+        }
+
+        val order = dockSet.toMutableList().apply { add(index, dock) }
+        dockSet.clear()
+        dockSet.addAll(order)
+    }
+
+    /** The toolbar buttons, in dock order. */
+    internal val orderedButtons: List<FlatToggleButton>
+        get() = dockSet.mapNotNull { buttons[it] }
+
+    /** Position of a dock inside this side, `-1` if it does not belong to it. */
+    internal fun indexOf(dock: AbstractDock): Int = dockSet.indexOf(dock)
+
+    private val verticalToolbar: Boolean
+        get() = toolBar.orientation == SwingConstants.VERTICAL
+
+    /**
+     * Computes the insertion index (dock order, dragged dock included) for a point
+     * expressed in toolbar coordinates.
+     */
+    internal fun dropIndexAt(point: Point): Int {
+        val coordinate = if (verticalToolbar) point.y else point.x
+        val index = orderedButtons.indexOfFirst { button ->
+            val center = if (verticalToolbar) button.y + button.height / 2 else button.x + button.width / 2
+            coordinate < center
+        }
+        return if (index < 0) orderedButtons.size else index
+    }
+
+    /** While a drag is in progress, empty toolbars keep some room to accept drops. */
+    private fun ensureDropArea(size: Dimension) {
+        if (!workspace.toolbarDragActive || !workspace.isSideEnabled(sideLocation)) return
+
+        val minimum = UIScale.scale(26)
+        size.width = maxOf(size.width, minimum)
+        size.height = maxOf(size.height, minimum)
+    }
+
+    private fun paintDropIndicator(g: Graphics) {
+        val index = dropIndex
+        if (index < 0) return
+
+        val buttons = orderedButtons
+        val gap = UIScale.scale(3)
+        val thickness = UIScale.scale(2)
+        val insets = toolBar.insets
+
+        // position of the indicator along the toolbar axis
+        val position = when {
+            buttons.isEmpty() -> if (verticalToolbar) insets.top + gap else insets.left + gap
+            index == 0 -> if (verticalToolbar) buttons[0].y - gap else buttons[0].x - gap
+            index >= buttons.size -> buttons.last().let { if (verticalToolbar) it.y + it.height + gap else it.x + it.width + gap }
+            else -> {
+                val before = buttons[index - 1]
+                val after = buttons[index]
+                if (verticalToolbar) (before.y + before.height + after.y) / 2 else (before.x + before.width + after.x) / 2
+            }
+        }
+
+        val g2 = g.create() as Graphics2D
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = dropIndicatorColor
+
+            val margin = UIScale.scale(2)
+            val arc = thickness
+            if (verticalToolbar) {
+                val y = (position - thickness / 2).coerceIn(0, maxOf(0, toolBar.height - thickness))
+                g2.fillRoundRect(margin, y, toolBar.width - 2 * margin, thickness, arc, arc)
+            } else {
+                val x = (position - thickness / 2).coerceIn(0, maxOf(0, toolBar.width - thickness))
+                g2.fillRoundRect(x, margin, thickness, toolBar.height - 2 * margin, arc, arc)
+            }
+        } finally {
+            g2.dispose()
+        }
+    }
 
     private fun closeFloatingWindow(dock: AbstractDock, fire: Boolean) {
         val dialog = dock.floatingWindow ?: return
@@ -559,6 +691,13 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
 
         private val log = Logger.getLogger(DockSide::class.java.name)
 
+        /** Color of the insertion line shown while dragging toolbar buttons (`kdock.dropIndicator.color`). */
+        private val dropIndicatorColor: Color
+            get() = UIManager.getColor("kdock.dropIndicator.color")
+                ?: UIManager.getColor("Component.accentColor")
+                ?: UIManager.getColor("Component.focusColor")
+                ?: Color(0x3574F0)
+
         private val defaultDividerSize: Int
             get() = UIManager.getInt("kdock.divider.size").takeIf { it > 0 } ?: 8
 
@@ -573,6 +712,8 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
             isFocusable = false
             buttonType = FlatButton.ButtonType.toolBarButton
             addMouseListener(DockButtonListener)
+            addMouseListener(ToolbarDragHandler)
+            addMouseMotionListener(ToolbarDragHandler)
         }
     }
 }
