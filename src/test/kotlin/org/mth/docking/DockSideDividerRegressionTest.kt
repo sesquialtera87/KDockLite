@@ -40,8 +40,8 @@ class DockSideDividerRegressionTest {
 
         val factory: (String) -> DockInfo = { id ->
             when (id) {
-                "dock1" -> dock1 to WEST
-                "dock2" -> dock2 to WEST
+                "dock1" -> dock1 at  WEST
+                "dock2" -> dock2 at WEST
                 else -> throw IllegalArgumentException()
             }
         }

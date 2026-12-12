@@ -25,6 +25,9 @@ A robustness overhaul of the docking framework, plus new interaction features.
   `AbstractDock.dockBack`, `focusContent`.
 - `toolbarIconStyle(ToolbarIconStyle.SMALL | LARGE)` (also `workspace.toolbarIconStyle` at runtime)
   chooses whether toolbar buttons show the dock `smallIcon` or `largeIcon`.
+- Java-friendly API: `Workspace.builder()`, `DockFactory` functional interface with
+  `WorkspaceBuilder.dockFactory(...)`, `DockInfo` class, static `PersistenceManager` methods,
+  Java overloads for optional parameters (`DockSide.addDock`, `move`, `WorkspaceState` constructor).
 - New UI keys: `kdock.header.activeBackground`, `kdock.header.separatorColor`,
   `kdock.header.showSeparator`, `kdock.dropIndicator.color`.
 - Test suite covering the workspace behaviour and the layout persistence.
@@ -45,6 +48,8 @@ A robustness overhaul of the docking framework, plus new interaction features.
   correctly; the divider is kept when switching docks on the same side; NPE fixed when saving `sideLocation`.
 
 ### Changed (breaking)
+- `DockInfo` is now a class instead of an alias of `Pair`: in Kotlin replace `dock to WEST`
+  with `dock at WEST` (or `DockInfo(dock, WEST)`).
 - `DockSide.docks` is now a read-only `Set`; `DockSide.split` and `sideLocation` are `val`.
 - `AbstractDock.visibleOnScreen` is read-only; `side` has an internal setter.
 - `DockSide.createDockButton` is no longer public.

@@ -36,7 +36,7 @@ Effort: **S** small, **M** medium, **L** large.
 - [x] **Dock event listener API** — `DockListener`, `DockEvent`, `DockEventType`.
 - [ ] **Ready-made workspace actions** (S) — "Hide all sides", "Restore default layout", auto-generated
   "Windows" menu listing the docks.
-- [ ] **Java-friendly builder** (S) — `java.util.function.Function` overloads and a real `DockInfo` class
+- [x] **Java-friendly builder** (S) — `java.util.function.Function` overloads and a real `DockInfo` class
   instead of `Pair`.
 - [ ] **Kotlin DSL** (S) — `workspace { west { dock("project") }; south { ... } }`.
 - [ ] **Publishing and CI** (S) — Maven Central / JitPack artifacts with sources and Dokka javadoc,
@@ -45,6 +45,6 @@ Effort: **S** small, **M** medium, **L** large.
 ## Suggested order
 
 1. ~~Hidden docks persistence~~ (done), rotated titles, named layouts.
-2. Workspace actions, Java-friendly builder.
+2. Workspace actions, ~~Java-friendly builder~~ (done).
 3. ~~Toolbar drag & drop~~ (done).
 4. Several visible docks per side (2.0).

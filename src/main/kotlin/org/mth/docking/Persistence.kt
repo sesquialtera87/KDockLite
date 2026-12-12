@@ -53,7 +53,7 @@ interface LayoutPersister {
  * @author Mattia Marelli
  * @since 2026
  */
-data class WorkspaceState(
+data class WorkspaceState @JvmOverloads constructor(
     val leftSide: SideState,
     val rightSide: SideState,
     val southSide: SideState,

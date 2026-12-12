@@ -50,7 +50,7 @@ class WorkspaceTest {
     private fun factory(id: String): DockInfo? = preferred[id]?.let { location ->
         registry.getOrPut(id) {
             TestDock(id, if (id == "k") KeyStroke.getKeyStroke("alt K") else null)
-        } to location
+        } at location
     }
 
     private fun builder() = Workspace.WorkspaceBuilder()

@@ -69,14 +69,14 @@ user interface.
 val centralCanvas = JPanel()
 
 // Assemble the workspace topology using the Builder
-val workspace = Workspace.WorkspaceBuilder()
+val workspace = Workspace.builder()
     .southLayoutMode(Workspace.SouthLayoutMode.EXTENDED)
     .setCentralComponent(centralCanvas)
     // Register a factory to resolve components on-demand (essential for state restoration)
     .setSingleDockFactory { id ->
         when (id) {
-            "project-view" -> Pair(ProjectViewDock(), SwingConstants.WEST)
-            "console-log" -> Pair(ConsoleDock(), SwingConstants.SOUTH)
+            "project-view" -> ProjectViewDock() at SwingConstants.WEST
+            "console-log" -> ConsoleDock() at SwingConstants.SOUTH
             else -> null
         }
     }
@@ -93,6 +93,35 @@ JFrame("My App IDE").apply {
     setLocationRelativeTo(null)
     isVisible = true
 }
+```
+
+### Java
+
+The same API is comfortable from Java: `DockFactory` and `DockListener` are functional interfaces,
+`DockInfo` is a plain class and methods with optional parameters have Java overloads.
+
+```java
+public class ConsoleDock extends AbstractDock {
+    private final JTextArea area = new JTextArea();
+
+    public ConsoleDock() { setTitle("Console"); }
+
+    @Override public String getId() { return "console-log"; }
+    @Override public JComponent getContent() { return area; }
+    @Override public KeyStroke getAccelerator() { return KeyStroke.getKeyStroke("alt 1"); }
+}
+
+Workspace workspace = Workspace.builder()
+    .setCentralComponent(centralCanvas)
+    .dockFactory(id -> switch (id) {
+        case "console-log" -> new DockInfo(new ConsoleDock(), SwingConstants.SOUTH);
+        default -> null;
+    })
+    .dock("console-log", SwingConstants.SOUTH)
+    .build();
+
+workspace.addDockListener(e -> System.out.println(e.getType() + " " + e.getDock().getId()));
+PersistenceManager.restoreState(workspace, state);
 ```
 
 ## Layout Topologies (`SouthLayoutMode`)
