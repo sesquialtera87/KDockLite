@@ -28,6 +28,7 @@ import com.formdev.flatlaf.FlatDarculaLaf
 import com.formdev.flatlaf.FlatDarkLaf
 import com.formdev.flatlaf.FlatLaf
 import com.formdev.flatlaf.FlatLightLaf
+import com.formdev.flatlaf.util.UIScale
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.Font
@@ -56,7 +57,7 @@ import javax.swing.event.MenuListener
  * - Menu Finestre > "Badge su Properties": badge a punto sul pulsante di Properties.
  * - Menu Finestre: apre i dock chiusi, anche quelli non agganciati all'avvio ("Notes").
  * - Menu Layout: salva, ripristina, layout predefinito. I dock chiusi restano chiusi dopo il ripristino.
- * - Menu Aspetto: cambio di tema a runtime, drag & drop attivabile/disattivabile.
+ * - Menu Aspetto: cambio di tema a runtime, drag & drop attivabile/disattivabile, icone piccole/grandi nelle toolbar.
  * - Il layout viene salvato alla chiusura e ripristinato all'avvio (anche le finestre mobili).
  */
 
@@ -82,7 +83,9 @@ class DemoTool(
     init {
         this.title = title
         this.tooltip = "$title — clic destro per altre opzioni"
-        this.largeIcon = icon
+        // due dimensioni: la toolbar usa smallIcon o largeIcon secondo toolbarIconStyle (menu Aspetto)
+        this.smallIcon = icon?.let { ScaledIcon(it, 13) }
+        this.largeIcon = icon?.let { ScaledIcon(it, 20) }
     }
 
     override fun onShow() {
@@ -91,6 +94,23 @@ class DemoTool(
 
     override fun onHide() {
         log.fine { "Dock $id nascosto" }
+    }
+}
+
+/** Ridimensiona un'icona (le icone di FlatLaf sono vettoriali, quindi restano nitide). */
+class ScaledIcon(private val icon: Icon, private val size: Int) : Icon {
+    override fun getIconWidth() = UIScale.scale(size)
+    override fun getIconHeight() = UIScale.scale(size)
+
+    override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+        val g2 = g.create() as java.awt.Graphics2D
+        try {
+            g2.translate(x, y)
+            g2.scale(iconWidth / icon.iconWidth.toDouble(), iconHeight / icon.iconHeight.toDouble())
+            icon.paintIcon(c, g2, 0, 0)
+        } finally {
+            g2.dispose()
+        }
     }
 }
 
