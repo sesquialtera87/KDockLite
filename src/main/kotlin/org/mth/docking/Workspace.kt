@@ -31,6 +31,8 @@ import java.awt.KeyboardFocusManager
 import java.awt.event.ActionEvent
 import java.beans.PropertyChangeListener
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.logging.Level
 import java.util.logging.Logger
 import javax.swing.*
 import javax.swing.SwingConstants.*
@@ -188,6 +190,8 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
     /** All the docks registered into the workspace (floating ones included). */
     val docks: Set<AbstractDock> get() = leftSide.docks + rightSide.docks + southSide.docks
+
+    private val dockListeners = CopyOnWriteArrayList<DockListener>()
 
     /** Tracks the focus owner to highlight the header of the dock containing it. */
     private val focusListener = PropertyChangeListener { e -> updateActiveDock(e.newValue as? Component) }
@@ -395,6 +399,40 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
         else -> listOf(WEST, EAST, SOUTH).firstOrNull { isSideEnabled(it) }
     }
 
+    // ----------------------------------------------------------------------------- events
+
+    /** Registers a listener notified of every change of the docking layout. */
+    fun addDockListener(listener: DockListener) {
+        dockListeners.addIfAbsent(listener)
+    }
+
+    /** Removes a listener registered with [addDockListener]. */
+    fun removeDockListener(listener: DockListener) {
+        dockListeners.remove(listener)
+    }
+
+    /** The registered dock listeners. */
+    val dockListenerList: List<DockListener> get() = dockListeners.toList()
+
+    internal fun fireDockEvent(
+        type: DockEventType,
+        dock: AbstractDock,
+        oldLocation: Int? = null,
+        newLocation: Int? = dock.sideLocation,
+    ) {
+        if (dockListeners.isEmpty()) return
+
+        val event = DockEvent(this, type, dock, oldLocation, newLocation)
+
+        dockListeners.forEach { listener ->
+            try {
+                listener.dockChanged(event)
+            } catch (ex: Exception) {
+                log.log(Level.WARNING, "Dock listener failed handling $event", ex)
+            }
+        }
+    }
+
     // ----------------------------------------------------------------------------- accelerators
 
     private fun acceleratorKey(dock: AbstractDock) = "kdock.toggle.${dock.id}"
@@ -446,7 +484,14 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
             ?: SwingUtilities.getAncestorOfClass(AbstractDock::class.java, focusOwner) as? AbstractDock
         val target = dock?.takeIf { it.side?.workspace === this }
 
-        docks.forEach { it.isActive = it === target }
+        // deactivations first, so that listeners see at most one active dock at a time
+        docks.sortedBy { it === target }.forEach { dock ->
+            val active = dock === target
+            if (dock.isActive != active) {
+                dock.isActive = active
+                fireDockEvent(if (active) DockEventType.ACTIVATED else DockEventType.DEACTIVATED, dock)
+            }
+        }
     }
 
     companion object {
