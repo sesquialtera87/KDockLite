@@ -38,9 +38,31 @@ import javax.swing.*
 import javax.swing.SwingConstants.*
 
 /**
- * Pairs a dock with its preferred side location (WEST, EAST or SOUTH).
+ * A dock together with its preferred side location.
+ *
+ * Kotlin code can also use the [at] infix function: `MyDock() at SwingConstants.WEST`.
+ *
+ * @property dock The dock instance.
+ * @property location The preferred side: [SwingConstants.WEST], [SwingConstants.EAST] or [SwingConstants.SOUTH].
  */
-typealias DockInfo = Pair<AbstractDock, Int>
+data class DockInfo(val dock: AbstractDock, val location: Int) {
+    init {
+        require(isDockLocation(location)) { "Invalid dock location: $location" }
+    }
+}
+
+/** Creates a [DockInfo] pairing this dock with its preferred [location]. */
+infix fun AbstractDock.at(location: Int): DockInfo = DockInfo(this, location)
+
+/**
+ * Resolves a dock id into a dock instance and its preferred location, or `null` for unknown ids.
+ * Used when docks are created by id ([Workspace.dock]) and when a saved layout is restored.
+ *
+ * Java example: `id -> "console".equals(id) ? new DockInfo(new ConsoleDock(), SwingConstants.SOUTH) : null`.
+ */
+fun interface DockFactory {
+    fun create(id: String): DockInfo?
+}
 
 /** Which icon of a dock is shown by its toolbar button. */
 enum class ToolbarIconStyle {
@@ -74,7 +96,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
     /** Fluent builder class to assemble customized [Workspace] layout topographies. */
     class WorkspaceBuilder {
-        internal var singleDockFactory: (String) -> DockInfo? = { null }
+        internal var dockFactory: DockFactory = DockFactory { null }
         internal var southDockVisible = true
         internal var westDockVisible = true
         internal var eastDockVisible = true
@@ -136,10 +158,14 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
          * a saved layout.
          * @return This builder instance for method chaining.
          */
-        fun setSingleDockFactory(factory: (String) -> DockInfo?): WorkspaceBuilder {
-            this.singleDockFactory = factory
+        fun dockFactory(factory: DockFactory): WorkspaceBuilder {
+            this.dockFactory = factory
             return this
         }
+
+        /** Kotlin-friendly variant of [dockFactory]. */
+        fun setSingleDockFactory(factory: (String) -> DockInfo?): WorkspaceBuilder =
+            dockFactory(DockFactory(factory))
 
         /**
          * Enables or disables dragging the toolbar buttons to reorder docks or move them
@@ -194,7 +220,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
         }
     }
 
-    internal var singleDockFactory: (String) -> DockInfo? = builder.singleDockFactory
+    internal val dockFactory: DockFactory = builder.dockFactory
     internal val southLayoutMode = builder.southLayoutMode
 
     private val enabledSides: Set<Int> = buildSet {
@@ -335,7 +361,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
                 if (!registeredIds.add(id)) {
                     log.warning("Single dock with id $id already docked")
                 } else {
-                    singleDockFactory.invoke(id)?.let { (dock, _) -> addDock(dock, location) }
+                    dockFactory.create(id)?.let { (dock, _) -> addDock(dock, location) }
                 }
             }
         }
@@ -381,7 +407,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
                 return@onEdt
             }
 
-            singleDockFactory.invoke(id)?.let { (dock, location) ->
+            dockFactory.create(id)?.let { (dock, location) ->
                 val target = resolveLocation(location)
 
                 if (target == null) {
@@ -566,5 +592,9 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
     companion object {
         val log: Logger = Logger.getLogger(Workspace::class.java.name)
+
+        /** Creates a new [WorkspaceBuilder] (handy from Java: `Workspace.builder()`). */
+        @JvmStatic
+        fun builder(): WorkspaceBuilder = WorkspaceBuilder()
     }
 }

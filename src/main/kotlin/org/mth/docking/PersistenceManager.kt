@@ -119,6 +119,7 @@ object PersistenceManager {
      * Can be replaced to support alternative serialization formats (JSON, XML).
      */
     @Volatile
+    @JvmStatic
     var layoutPersister: LayoutPersister = PropertiesLayoutPersister()
 
     /**
@@ -126,6 +127,7 @@ object PersistenceManager {
      * @param workspace The workspace to inspect.
      * @return A snapshot of the layout.
      */
+    @JvmStatic
     fun captureState(workspace: Workspace): WorkspaceState {
         log.fine { "Capturing workspace layout state" }
 
@@ -178,6 +180,7 @@ object PersistenceManager {
      * @param workspace The target workspace.
      * @param state The layout to apply.
      */
+    @JvmStatic
     fun restoreState(workspace: Workspace, state: WorkspaceState) = onEdt {
         log.fine { "Restoring workspace layout from saved state" }
 
@@ -263,7 +266,7 @@ object PersistenceManager {
             return null
         }
 
-        val (dock, preferred) = workspace.singleDockFactory.invoke(id) ?: run {
+        val (dock, preferred) = workspace.dockFactory.create(id) ?: run {
             log.fine { "Dock $id unknown to the factory: skipped" }
             return null
         }
