@@ -39,16 +39,22 @@ enum class DockEventType {
     /** A dock has been moved from a side to another (fired after the related [UNDOCKED]/[DOCKED] pair). */
     MOVED,
 
+    /** A dock has changed position inside its side toolbar. */
+    REORDERED,
+
     /** A dock has become visible inside its side panel. */
     SHOWN,
 
     /** A dock displayed inside its side panel has been hidden. */
     HIDDEN,
 
-    /** A dock has been detached into a floating window. */
+    /** A dock has been detached into a floating window (and is therefore visible). */
     FLOATED,
 
-    /** The floating window of a dock has been closed and the dock put back into its side. */
+    /**
+     * The floating window of a dock has been closed and the dock put back into its side, hidden.
+     * A [SHOWN] event follows if the dock is displayed inside the side.
+     */
     ATTACHED,
 
     /** The keyboard focus has entered a dock. */

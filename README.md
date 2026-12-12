@@ -127,6 +127,9 @@ so switching between light and dark themes at runtime is fully supported.
   or brings a floating window to front. Docks without icons get a letter icon built from their title.
 - **Context menu** (right click on a toolbar button or on a dock header): *Minimize*, *Float* / *Dock*,
   *Move to* (left, right, bottom) and *Hide*. Menu labels are localized (English and Italian are bundled).
+- **Drag & drop**: drag a toolbar button to reorder the docks of a side, or drop it on another toolbar
+  to move the dock there; an insertion line shows the drop position and `Esc` cancels. Disable it with
+  `toolbarDragEnabled(false)`; the color of the line is `kdock.dropIndicator.color`.
 - **Keyboard shortcuts**: override `AbstractDock.accelerator` to toggle a dock from anywhere in its window.
 - **Active dock**: the header of the dock containing the keyboard focus is highlighted;
   double-clicking a header collapses its side.
@@ -138,6 +141,22 @@ so switching between light and dark themes at runtime is fully supported.
 `onDock`/`onUndock` are invoked when a dock enters/leaves the workspace (moving it to another side counts
 as an undock followed by a dock), `onShow`/`onHide` when it becomes visible/hidden, inside its side or as a
 floating window.
+
+To observe the layout from the outside, register a `DockListener` on the workspace:
+
+```kotlin
+workspace.addDockListener { e ->
+    when (e.type) {
+        DockEventType.SHOWN -> statusBar.text = "${e.dock.title} opened"
+        DockEventType.MOVED -> println("${e.dock.id}: ${e.oldLocation} -> ${e.newLocation}")
+        else -> {}
+    }
+}
+```
+
+Event types: `DOCKED`, `UNDOCKED`, `MOVED`, `REORDERED`, `SHOWN`, `HIDDEN`, `FLOATED`, `ATTACHED`,
+`ACTIVATED`, `DEACTIVATED`. Events are delivered on the EDT after the change has been applied; an exception
+thrown by a listener is logged and does not affect the other listeners.
 
 Like any Swing component, the workspace must be used on the Event Dispatch Thread. Operations invoked on
 the EDT are applied synchronously; calls coming from other threads are queued on the EDT.

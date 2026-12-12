@@ -72,6 +72,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
         internal var southDockLocation = SOUTH
         internal var centralComponent: JComponent? = null
         internal var southLayoutMode = SouthLayoutMode.COMPRESSED
+        internal var toolbarDragEnabled = true
         internal val docks = mapOf(
             WEST to mutableSetOf(),
             EAST to mutableSetOf(),
@@ -127,6 +128,15 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
          */
         fun setSingleDockFactory(factory: (String) -> DockInfo?): WorkspaceBuilder {
             this.singleDockFactory = factory
+            return this
+        }
+
+        /**
+         * Enables or disables dragging the toolbar buttons to reorder docks or move them
+         * to another side (enabled by default).
+         */
+        fun toolbarDragEnabled(enabled: Boolean): WorkspaceBuilder {
+            this.toolbarDragEnabled = enabled
             return this
         }
 
@@ -192,6 +202,20 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
     val docks: Set<AbstractDock> get() = leftSide.docks + rightSide.docks + southSide.docks
 
     private val dockListeners = CopyOnWriteArrayList<DockListener>()
+
+    /** Whether toolbar buttons can be dragged to reorder docks or move them to another side. */
+    var toolbarDragEnabled: Boolean = builder.toolbarDragEnabled
+
+    /** True while a toolbar button is being dragged: empty toolbars then expand to accept drops. */
+    internal var toolbarDragActive: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                listOf(leftSide, rightSide, southSide).forEach { it.toolBar.revalidate() }
+                revalidate()
+                repaint()
+            }
+        }
 
     /** Tracks the focus owner to highlight the header of the dock containing it. */
     private val focusListener = PropertyChangeListener { e -> updateActiveDock(e.newValue as? Component) }
