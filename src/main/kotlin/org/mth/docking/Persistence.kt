@@ -69,11 +69,12 @@ data class WorkspaceState(
  * @return A [Properties] instance populated with the serialized workspace data topology.
  */
 fun WorkspaceState.toProperties(): Properties = Properties().apply {
+    add(FORMAT_VERSION_KEY, FORMAT_VERSION)
     add("leftDividerLocation", leftDividerLocation)
     add("rightDividerLocation", rightDividerLocation)
     add("southDividerLocation", southDividerLocation)
 
-    add("floating.dock", floatingDocks.joinToString(",") { it.id })
+    add("floating.dock", floatingDocks.map { it.id }.toListValue())
 
     putAll(leftSide.toProperties("left"))
     putAll(rightSide.toProperties("right"))
@@ -99,7 +100,7 @@ data class SideState(
  * @return A [Properties] object filled with prefixed configuration metrics matching the target side context.
  */
 fun SideState.toProperties(side: String): Properties = Properties().apply {
-    add("$side.dockIds", dockIds.joinToString(","))
+    add("$side.dockIds", dockIds.toListValue())
     add("$side.active", activeDockId)
     add("$side.isCollapsed", isCollapsed)
     add("$side.lastDividerLocation", lastDividerLocation)
@@ -176,8 +177,7 @@ fun Properties.toWorkspaceState(): WorkspaceState {
  * @return An encapsulated [SideState] configuration object instance.
  */
 private fun Properties.getSideState(side: String): SideState {
-    val dockIdsRaw = getProperty("$side.dockIds") ?: ""
-    val dockIds = if (dockIdsRaw.isBlank()) emptyList() else dockIdsRaw.split(",")
+    val dockIds = getList("$side.dockIds")
 
     val activeDockId = getProperty("$side.active")?.takeIf { it.isNotBlank() }
 
@@ -207,4 +207,50 @@ internal fun Properties.add(key: String, value: Any?) {
  * @return A structured list of isolated string items found.
  */
 internal fun Properties.getList(key: String, sep: String = ","): List<String> =
-    this.getProperty(key)?.split(sep) ?: emptyList()
+    this.getProperty(key)
+        ?.split(sep)
+        ?.map { it.unescapeListItem() }
+        ?.filter { it.isNotEmpty() }
+        ?.distinct()
+        ?: emptyList()
+
+/** Key storing the version of the properties layout format. */
+internal const val FORMAT_VERSION_KEY = "kdock.format.version"
+
+/** Current version of the properties layout format. */
+internal const val FORMAT_VERSION = 1
+
+/**
+ * Joins a list of ids into a comma separated value, escaping the separator
+ * (and the escape character) eventually contained inside the ids.
+ */
+internal fun List<String>.toListValue(): String = joinToString(",") { it.escapeListItem() }
+
+private fun String.escapeListItem(): String = replace("%", "%25").replace(",", "%2C")
+
+private fun String.unescapeListItem(): String {
+    if ('%' !in this) return this
+
+    val sb = StringBuilder(length)
+    var i = 0
+
+    while (i < length) {
+        val escaped = if (this[i] == '%' && i + 3 <= length) {
+            when (substring(i + 1, i + 3).uppercase()) {
+                "2C" -> ','
+                "25" -> '%'
+                else -> null
+            }
+        } else null
+
+        if (escaped != null) {
+            sb.append(escaped)
+            i += 3
+        } else {
+            sb.append(this[i])
+            i++
+        }
+    }
+
+    return sb.toString()
+}

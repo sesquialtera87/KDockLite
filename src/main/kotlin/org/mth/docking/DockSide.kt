@@ -27,60 +27,79 @@ import com.formdev.flatlaf.extras.components.FlatButton
 import com.formdev.flatlaf.extras.components.FlatSplitPane
 import com.formdev.flatlaf.extras.components.FlatToggleButton
 import com.formdev.flatlaf.extras.components.FlatToolBar
-import java.awt.BorderLayout
-import java.awt.Dimension
-import java.awt.Toolkit
-import java.awt.Window
+import java.awt.*
 import java.awt.event.*
+import java.beans.PropertyChangeListener
+import java.util.*
 import java.util.logging.Logger
 import javax.swing.*
 
 /**
- * Represents a specific sidebar anchor region (West, East, or South) within the workspace container hierarchy.
- * It coordinates structural toolbar buttons, handles toggle lifecycle state changes, and updates
- * collapsible split panes based on visibility transitions.
+ * Represents a sidebar anchor region (West, East, or South) within the workspace container hierarchy.
+ * It owns the toolbar buttons of its docks, displays at most one dock at a time ([activeDock]) and
+ * collapses/expands its split pane accordingly.
+ *
+ * All the mutating operations are executed on the Event Dispatch Thread: synchronously when invoked
+ * from the EDT, otherwise they are queued with [SwingUtilities.invokeLater].
  *
  * @property workspace The root workspace container manager owning this side panel.
- * @property split The look-and-feel split pane assigned to animate and layout this side layer.
- * @property sideLocation Structural alignment parameter matching [SwingConstants] coordinates (WEST, EAST, SOUTH).
+ * @property split The split pane hosting this side panel.
+ * @property sideLocation Alignment parameter matching [SwingConstants] coordinates (WEST, EAST, SOUTH).
  * @author Mattia Marelli
  * @since 2026
  */
-class DockSide(val workspace: Workspace, var split: FlatSplitPane, var sideLocation: Int) : JPanel() {
+class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocation: Int) : JPanel() {
 
-    /** The reactive set tracking all dock tool components currently registered to this side panel. */
-    val docks: MutableSet<AbstractDock> = mutableSetOf()
+    private val dockSet = LinkedHashSet<AbstractDock>()
+    private val buttons = HashMap<AbstractDock, FlatToggleButton>()
 
-    /** The specialized vector icon container hosting individual tool selection toggle triggers. */
+    /** Read-only view of the docks registered to this side, in registration order. */
+    val docks: Set<AbstractDock> = Collections.unmodifiableSet(dockSet)
+
+    /** The toolbar hosting the toggle buttons of the docks. */
     val toolBar: FlatToolBar = FlatToolBar().apply {
         setOrientation(FlatToolBar.VERTICAL)
         setLayout(BoxLayout(this, BoxLayout.Y_AXIS))
     }
 
-    /** Memory cache tracking the split divider coordinate location before being collapsed out of view. */
-    var lastDividerLocation: Int = -1
+    /** The dock currently displayed inside this side panel, if any. */
+    var activeDock: AbstractDock? = null
+        private set
 
-    /** Tracks the structural thickness of the split divider component before folding into hidden mode. */
-    var lastDividerSize: Int = UIManager.getInt("kdock.divider.size")
+    /** Divider location before the last collapse (or as restored from a saved layout), `-1` if unknown. */
+    var lastDividerLocation: Int = -1
+        internal set(value) {
+            field = value
+            lastExtent = -1
+        }
+
+    /** Divider size before the last collapse. */
+    var lastDividerSize: Int = defaultDividerSize
+        internal set
+
+    /**
+     * Size of the side panel (width for WEST/EAST, height for SOUTH) before the last collapse.
+     * Preferred to [lastDividerLocation] when re-expanding, because it does not depend on the window size.
+     */
+    private var lastExtent: Int = -1
 
     init {
-        require(sideLocation == SwingConstants.WEST || sideLocation == SwingConstants.EAST || sideLocation == SwingConstants.SOUTH)
+        require(isDockLocation(sideLocation)) { "Invalid side location: $sideLocation" }
 
         split.dividerSize = 0
-        setLayout(BorderLayout())
+        layout = BorderLayout()
     }
 
-    /**
-     * Exposes the collection of underlying action behaviors bound directly to the toolbar toggle items.
-     */
+    /** The actions bound to the toolbar buttons, in registration order. */
     val dockActions: Collection<Action>
-        get() = toolBar.components
-            .filterIsInstance<FlatToggleButton>()
-            .map { bt -> bt.action }
+        get() = dockSet.mapNotNull { buttons[it]?.action }
+
+    /** Whether no dock is currently displayed inside this side. */
+    val isCollapsed: Boolean get() = activeDock == null
 
     /**
-     * Dynamically alters the toolbar geometric orientation and swaps sub-layout strategies safely.
-     * @param orientation Layout direction constants matching [SwingConstants.HORIZONTAL] or [SwingConstants.VERTICAL].
+     * Changes the toolbar orientation.
+     * @param orientation [SwingConstants.HORIZONTAL] or [SwingConstants.VERTICAL].
      */
     fun setOrientation(orientation: Int) {
         require(orientation == SwingConstants.VERTICAL || orientation == SwingConstants.HORIZONTAL)
@@ -101,287 +120,428 @@ class DockSide(val workspace: Workspace, var split: FlatSplitPane, var sideLocat
     }
 
     /**
-     * Mounts and registers a tool panel view onto this side layout tree, building its toolbar selection item.
-     * @param dock The abstract dockable target component to mount.
-     * @param fire Flag determining whether lifecycle callbacks (`onDock`) should be notified.
+     * Registers a dock into this side, creating its toolbar button. If the dock belongs to another
+     * side it is moved here. Docks whose id is already used by another dock of the workspace are refused.
+     * @param dock The dock to mount.
+     * @param fire Whether the [AbstractDock.onDock] (and possibly [AbstractDock.onUndock]) hooks are invoked.
      */
-    fun addDock(dock: AbstractDock, fire: Boolean = true) {
-        dock.side = this
+    fun addDock(dock: AbstractDock, fire: Boolean = true) = onEdt {
+        if (dock.side === this) return@onEdt
 
-        SwingUtilities.invokeLater {
-            if (toolBar.componentCount != 0) {
-                toolBar.add(Box.createRigidArea(Dimension(10, 5)))
-            }
-
-            dock.setUpDock()
-
-            toolBar.add(createDockButton(dock, this))
-            toolBar.revalidate()
-            toolBar.repaint()
+        if (workspace.docks.any { it.id == dock.id && it !== dock }) {
+            log.warning { "A different dock with id '${dock.id}' is already registered: ignoring it" }
+            return@onEdt
         }
 
-        docks.add(dock)
+        dock.side?.removeDock(dock, fire)
+
+        dock.side = this
+        dockSet.add(dock)
+        dock.setUpDock()
+        buttons[dock] = createDockButton(dock, this)
+        workspace.registerAccelerator(dock)
+        rebuildToolbar()
+
         if (fire) dock.onDock()
     }
 
     /**
-     * Completely unmounts and unregisters a tool window view, stripping its matching toggle item out of the toolbar.
-     * @param dock The active dock component instance to remove.
-     * @param fire Flag specifying whether lifecycle events (`onUndock`) should be triggered.
+     * Unregisters a dock, removing its toolbar button and closing its floating window if needed.
+     * Calling it for a dock not belonging to this side does nothing.
+     * @param dock The dock to remove.
+     * @param fire Whether the lifecycle hooks are invoked.
      */
-    fun removeDock(dock: AbstractDock, fire: Boolean = true) {
-        val cleanUpToolbar = {
-            findButtonForDock(dock)?.let { btn ->
-                val index = toolBar.getComponentIndex(btn)
+    fun removeDock(dock: AbstractDock, fire: Boolean = true) = onEdt {
+        if (dock.side !== this) return@onEdt
 
-                // Removes the tool action item button reference
-                toolBar.remove(btn)
+        if (dock.floating) closeFloatingWindow(dock, fire)
+        if (activeDock === dock) hideSideComponent(fire)
 
-                // Structured spacer cleanup management to avoid dead visual paddings
-                if (index > 0) {
-                    val previousComponent = toolBar.getComponent(index - 1)
-                    if (previousComponent is Box.Filler) {
-                        toolBar.remove(previousComponent)
-                    }
-                } else if (toolBar.componentCount > 0) {
-                    val firstComponent = toolBar.getComponent(0)
-                    if (firstComponent is Box.Filler) {
-                        toolBar.remove(firstComponent)
-                    }
-                }
-
-                toolBar.revalidate()
-                toolBar.repaint()
-            }
-        }
-
-        if (dock.visibleOnScreen) {
-            SwingUtilities.invokeLater {
-                hideSideComponent()
-                docks.remove(dock)
-                cleanUpToolbar()
-            }
-        } else {
-            docks.remove(dock)
-            SwingUtilities.invokeLater { cleanUpToolbar() }
-        }
+        dockSet.remove(dock)
+        buttons.remove(dock)?.let { (it.action as? DockToolAction)?.dispose() }
+        workspace.unregisterAccelerator(dock)
+        dock.isActive = false
+        dock.side = null
+        rebuildToolbar()
 
         if (fire) dock.onUndock()
     }
 
-    /** Checks whether any action toggle item inside the toolbar is currently selected. */
-    val isCollapsed: Boolean get() = split.dividerSize == 0
-
     /**
-     * Commands the parent split frame infrastructure to unfold, sliding out to make the requested tool view visible.
-     * @param dock The registered target view to unfold and focus.
+     * Displays a dock of this side, expanding the split pane if needed.
+     * A floating dock is brought to front instead.
+     * @param dock The registered dock to show.
      */
-    fun showComponent(dock: AbstractDock) = SwingUtilities.invokeLater {
-        if (dock.visibleOnScreen) {
+    fun showComponent(dock: AbstractDock) = onEdt {
+        if (dock.side !== this) {
+            log.warning { "Dock '${dock.id}' does not belong to this side" }
+            return@onEdt
+        }
+
+        if (dock.floating) {
+            dock.floatingWindow?.toFront()
+            return@onEdt
+        }
+
+        if (activeDock === dock) {
             log.fine { "Dock already opened" }
-            return@invokeLater
+            return@onEdt
         }
 
-        components.filterIsInstance<AbstractDock>().forEach { d -> remove(d) }
+        activeDock?.let { previous ->
+            remove(previous)
+            activeDock = null
+            previous.onHide()
+        }
 
-        docks.filter { d -> d !== dock }
-            .firstOrNull { it.visibleOnScreen }
-            ?.run {
-                onHide()
-                visibleOnScreen = false
-            }
-
-        toolBar.components.filterIsInstance<FlatToggleButton>()
-            .forEach { b -> b.setSelected(getRelatedDock(b) === dock) }
-
+        refreshUIIfNeeded(dock)
+        ensureInSplit()
         add(dock, BorderLayout.CENTER)
+        activeDock = dock
+        expandSplit()
+        updateButtons()
 
-        dock.visibleOnScreen = true
+        revalidate()
+        repaint()
+
         dock.onShow()
-
-        when (sideLocation) {
-            SwingConstants.WEST -> {
-                if (split.getLeftComponent() == null) split.setLeftComponent(this)
-            }
-
-            SwingConstants.SOUTH, SwingConstants.EAST -> {
-                if (split.getRightComponent() == null) split.setRightComponent(this)
-            }
-        }
-
-        if (isCollapsed) {
-            if (lastDividerLocation < 0) {
-                when (sideLocation) {
-                    SwingConstants.WEST -> split.setDividerLocation(0.3)
-                    SwingConstants.SOUTH, SwingConstants.EAST -> split.setDividerLocation(0.7)
-                }
-            } else {
-                split.setDividerLocation(lastDividerLocation)
-            }
-
-            split.dividerSize = lastDividerSize
-        }
-
-        SwingUtilities.updateComponentTreeUI(dock)
     }
 
     /**
-     * Collapses the active split panel viewport, sliding its dividers back into a zero-size hidden state tier.
-     * @param fire Flag regulating whether hide lifecycle hooks (`onHide`) should be broadcasted.
+     * Collapses this side, hiding the displayed dock (if any).
+     * @param fire Whether the [AbstractDock.onHide] hook is invoked.
      */
-    fun hideSideComponent(fire: Boolean = true) {
-        components.filterIsInstance<AbstractDock>().forEach { comp -> this.remove(comp) }
+    fun hideSideComponent(fire: Boolean = true) = onEdt {
+        val dock = activeDock
 
-        docks.firstOrNull { it.visibleOnScreen }?.run {
-            if (fire) onHide()
-            visibleOnScreen = false
+        if (dock == null) {
+            updateButtons()
+            return@onEdt
         }
 
-        toolBar.components.filterIsInstance<FlatToggleButton>()
-            .forEach { bt -> bt.setSelected(false) }
+        remove(dock)
+        activeDock = null
+        collapseSplit()
+        updateButtons()
 
-        lastDividerLocation = split.dividerLocation
+        revalidate()
+        repaint()
 
+        if (fire) dock.onHide()
+    }
+
+    /** Collapses this side only if [dock] is the one currently displayed. */
+    fun hideDock(dock: AbstractDock) = onEdt {
+        if (activeDock === dock) hideSideComponent()
+    }
+
+    /**
+     * Toggles a dock in response to a user gesture (toolbar button, accelerator):
+     * shows and focuses it if hidden, hides it if displayed, brings it to front if floating.
+     */
+    internal fun toggle(dock: AbstractDock) {
+        when {
+            dock.side !== this -> return
+            dock.floating -> dock.floatingWindow?.toFront()
+            activeDock === dock -> hideSideComponent()
+            else -> {
+                showComponent(dock)
+                SwingUtilities.invokeLater { if (activeDock === dock) dock.focusContent() }
+            }
+        }
+    }
+
+    /**
+     * Detaches a dock into a floating utility window. The dock stays registered to this side
+     * (its toolbar button is kept and selected), so it can be docked back here.
+     * @param dock The dock to detach.
+     */
+    fun detach(dock: AbstractDock) = onEdt {
+        if (dock.side !== this || dock.floating) return@onEdt
+
+        if (activeDock === dock) hideSideComponent()
+
+        refreshUIIfNeeded(dock)
+        dock.header.isVisible = false
+
+        val owner = SwingUtilities.getWindowAncestor(workspace)
+
+        val dialog = JDialog(owner, Dialog.ModalityType.MODELESS).apply {
+            defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+            type = Window.Type.UTILITY
+            title = dock.title
+            contentPane = dock
+
+            (dock.smallIcon ?: dock.largeIcon)?.let { setIconImage(it.toImage()) }
+
+            addWindowListener(object : WindowAdapter() {
+                override fun windowClosing(e: WindowEvent) = attach(dock, show = false)
+            })
+        }
+
+        dialog.size = dock.floatDimension ?: defaultFloatingSize()
+
+        val position = dock.lastFloatPosition
+        if (position != null && isReachableOnScreen(Rectangle(position, dialog.size))) {
+            dialog.location = position
+        } else {
+            dialog.setLocationRelativeTo(owner)
+        }
+
+        dock.floatingWindow = dialog
+        updateButtons()
+
+        if (owner == null || owner.isShowing) {
+            dialog.isVisible = true
+        } else {
+            // the main window is not visible yet (e.g. layout restored at startup): wait for it
+            owner.addWindowListener(object : WindowAdapter() {
+                override fun windowOpened(e: WindowEvent) {
+                    owner.removeWindowListener(this)
+                    if (dock.floatingWindow === dialog) dialog.isVisible = true
+                }
+            })
+        }
+
+        dock.onShow()
+    }
+
+    /**
+     * Closes the floating window of a dock, putting it back into this side.
+     * @param dock The floating dock.
+     * @param show Whether the dock is displayed inside the side after being docked.
+     */
+    fun attach(dock: AbstractDock, show: Boolean = true) = onEdt {
+        if (dock.side !== this || !dock.floating) return@onEdt
+
+        closeFloatingWindow(dock, fire = true)
+        if (show) showComponent(dock)
+    }
+
+    /**
+     * Moves a dock of this side to another side of the workspace. If the dock was displayed,
+     * it is displayed on the new side too.
+     * @param dock The dock to move.
+     * @param location Target side (WEST, EAST, SOUTH).
+     */
+    fun move(dock: AbstractDock, location: Int) {
+        require(isDockLocation(location)) { "Invalid side location: $location" }
+
+        onEdt {
+            if (dock.side !== this || location == sideLocation) return@onEdt
+
+            if (!workspace.isSideEnabled(location)) {
+                log.warning { "Cannot move dock '${dock.id}': side $location is disabled" }
+                return@onEdt
+            }
+
+            val wasVisible = activeDock === dock || dock.floating
+            val target = workspace.sideAt(location)
+
+            removeDock(dock)
+            target.addDock(dock)
+
+            if (wasVisible) target.showComponent(dock)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    private fun closeFloatingWindow(dock: AbstractDock, fire: Boolean) {
+        val dialog = dock.floatingWindow ?: return
+
+        dock.floatDimension = dialog.size
+        dock.lastFloatPosition = dialog.location
+        dock.floatingWindow = null
+
+        // releases the dock from the dialog hierarchy before disposing it
+        dialog.contentPane = JPanel()
+        dialog.dispose()
+
+        dock.header.isVisible = true
+        updateButtons()
+
+        if (fire) dock.onHide()
+    }
+
+    private fun defaultFloatingSize(): Dimension {
+        val reference = workspace.size.takeIf { it.width > 0 && it.height > 0 }
+            ?: Toolkit.getDefaultToolkit().screenSize
+
+        return when (sideLocation) {
+            SwingConstants.SOUTH -> Dimension(reference.width * 3 / 4, maxOf(250, reference.height / 3))
+            else -> Dimension(maxOf(300, reference.width / 4), reference.height * 3 / 4)
+        }
+    }
+
+    /** Re-applies the Look-and-Feel to docks that were outside the component tree when it changed. */
+    private fun refreshUIIfNeeded(dock: AbstractDock) {
+        if (dock.lafStamp !== UIManager.getLookAndFeel()) {
+            SwingUtilities.updateComponentTreeUI(dock)
+        }
+    }
+
+    private fun ensureInSplit() {
         when (sideLocation) {
-            SwingConstants.WEST -> split.setDividerLocation(0.0)
-            SwingConstants.SOUTH, SwingConstants.EAST -> split.setDividerLocation(1.0)
+            SwingConstants.WEST -> if (split.leftComponent == null) split.leftComponent = this
+            else -> if (split.rightComponent == null) split.rightComponent = this
+        }
+    }
+
+    private val splitExtent: Int
+        get() = if (split.orientation == JSplitPane.HORIZONTAL_SPLIT) split.width else split.height
+
+    private fun expandSplit() {
+        if (split.dividerSize != 0) return
+
+        split.dividerSize = lastDividerSize.takeIf { it > 0 } ?: defaultDividerSize
+
+        // other splits may have changed in the same event: get up-to-date sizes before computing positions
+        validateLayout()
+
+        val total = splitExtent
+        if (total <= 0) {
+            // not laid out yet: wait for the first valid size
+            split.addComponentListener(object : ComponentAdapter() {
+                override fun componentResized(e: ComponentEvent) {
+                    if (splitExtent <= 0) return
+                    split.removeComponentListener(this)
+                    if (activeDock != null) applyExpandedPosition()
+                }
+            })
+            return
+        }
+
+        applyExpandedPosition()
+    }
+
+    private fun applyExpandedPosition() {
+        val total = splitExtent
+        val dividerSize = split.dividerSize
+
+        when {
+            lastExtent > 0 -> {
+                val extent = lastExtent.coerceAtMost(total - dividerSize)
+                split.dividerLocation = when (sideLocation) {
+                    SwingConstants.WEST -> extent
+                    else -> total - extent - dividerSize
+                }
+            }
+
+            lastDividerLocation in 1 until total -> split.dividerLocation = lastDividerLocation
+
+            else -> when (sideLocation) {
+                SwingConstants.WEST -> split.setDividerLocation(0.25)
+                else -> split.setDividerLocation(if (sideLocation == SwingConstants.SOUTH) 0.7 else 0.75)
+            }
+        }
+    }
+
+    private fun collapseSplit() {
+        if (split.dividerSize == 0) return
+
+        val total = splitExtent
+        val location = split.dividerLocation
+
+        if (total > 0 && location >= 0) {
+            lastDividerLocation = location
+            lastExtent = when (sideLocation) {
+                SwingConstants.WEST -> location
+                else -> total - location - split.dividerSize
+            }
         }
 
         lastDividerSize = split.dividerSize
         split.dividerSize = 0
+        validateLayout()
+        applyCollapsedPosition()
+    }
+
+    private fun validateLayout() {
+        if (workspace.isShowing) workspace.validate()
+    }
+
+    /** Moves the divider so that the (empty) side panel takes no space. */
+    internal fun applyCollapsedPosition() {
+        if (!isCollapsed) return
+
+        when {
+            sideLocation == SwingConstants.WEST -> split.dividerLocation = 0
+            splitExtent > 0 -> split.setDividerLocation(1.0)
+            // unknown size: let the split pane use the preferred sizes (the empty side has none)
+            else -> split.dividerLocation = -1
+        }
+    }
+
+    /** Re-applies a divider location coming from a saved layout, only if this side is expanded. */
+    internal fun applyRestoredDividerLocation(location: Int) {
+        if (isCollapsed) applyCollapsedPosition() else if (location >= 0) split.dividerLocation = location
+    }
+
+    private fun rebuildToolbar() {
+        toolBar.removeAll()
+
+        dockSet.mapNotNull { buttons[it] }.forEachIndexed { index, button ->
+            if (index > 0) toolBar.add(Box.createRigidArea(Dimension(10, 5)))
+            toolBar.add(button)
+        }
+
+        updateButtons()
+        toolBar.revalidate()
+        toolBar.repaint()
+    }
+
+    private fun updateButtons() {
+        buttons.forEach { (dock, button) -> button.isSelected = dock.visibleOnScreen }
     }
 
     /**
-     * Swing [AbstractAction] bridge linking tool items to visibility toggles inside the layout system.
+     * Swing [AbstractAction] bridging a dock with its toolbar button. It follows the changes of the
+     * dock title, tooltip and icons until [dispose] is called.
      */
-    internal class DockToolAction(var dock: AbstractDock, var side: DockSide) : AbstractAction() {
+    internal class DockToolAction(val dock: AbstractDock, val side: DockSide) : AbstractAction() {
+
+        private val fallbackIcon = LetterIcon { dock.title ?: dock.id }
+
+        private val listener = PropertyChangeListener { e ->
+            if (e.propertyName in OBSERVED_PROPERTIES) refresh()
+        }
+
         init {
-            putValue(SMALL_ICON, dock.smallIcon)
-            putValue(LARGE_ICON_KEY, dock.largeIcon)
-            putValue(ACCELERATOR_KEY, dock.accelerator)
-            putValue(NAME, dock.tooltip)
+            refresh()
+            dock.addPropertyChangeListener(listener)
         }
 
-        override fun actionPerformed(e: ActionEvent) {
-            if (!dock.visibleOnScreen) {
-                side.showComponent(dock)
-            } else {
-                side.hideSideComponent()
-            }
+        fun refresh() {
+            val accelerator = dock.accelerator
+            val description = dock.tooltip ?: dock.title ?: dock.id
+
+            putValue(NAME, dock.title ?: dock.id)
+            putValue(SHORT_DESCRIPTION, accelerator?.let { "$description (${it.toDisplayString()})" } ?: description)
+            putValue(SMALL_ICON, dock.smallIcon ?: dock.largeIcon ?: fallbackIcon)
+            putValue(ACCELERATOR_KEY, accelerator)
+        }
+
+        fun dispose() = dock.removePropertyChangeListener(listener)
+
+        override fun actionPerformed(e: ActionEvent) = side.toggle(dock)
+
+        private companion object {
+            val OBSERVED_PROPERTIES = setOf("title", "tooltip", "smallIcon", "largeIcon")
         }
     }
 
-    /**
-     * Looks up and filters out the exact toggle button element associated with a given tool frame specification.
-     */
-    private fun findButtonForDock(dock: AbstractDock): FlatToggleButton? = toolBar.components
-        .filterIsInstance<FlatToggleButton>()
-        .find { getRelatedDock(it) === dock }
-
-    /**
-     * Reactive context mouse adapter triggering floating options and alignment migration popup controls on right click.
-     */
+    /** Opens the dock context menu on the platform popup trigger (right click, Ctrl+click on macOS). */
     private object DockButtonListener : MouseAdapter() {
-        override fun mouseClicked(e: MouseEvent) {
-            if (e.clickCount != 1) return
-            if (!SwingUtilities.isRightMouseButton(e)) return
+        override fun mousePressed(e: MouseEvent) = maybeShowPopup(e)
 
-            val button = e.component as FlatToggleButton
-            val dock = getRelatedDock(button)
+        override fun mouseReleased(e: MouseEvent) = maybeShowPopup(e)
 
-            val closeItem = JMenuItem("Hide").apply {
-                addActionListener { dock.undock() }
-            }
-
-            val floatItem = JMenuItem("Float").apply {
-                addActionListener { dock.makeFloat() }
-            }
-
-            val moveToMenu = JMenu("Move to")
-
-            mapOf(
-                SwingConstants.EAST to "Right",
-                SwingConstants.SOUTH to "Bottom",
-                SwingConstants.WEST to "Left"
-            ).forEach { (loc, text) ->
-                val item = JMenuItem(text).apply {
-                    isEnabled = dock.sideLocation != loc
-                    addActionListener { dock.moveToSide(loc) }
-                }
-                moveToMenu.add(item)
-            }
-
-            JPopupMenu().apply {
-                add(closeItem)
-                add(floatItem)
-                add(moveToMenu)
-
-                show(e.component, e.x, e.y)
-            }
-        }
-    }
-
-    /**
-     * Extracts and detaches a tool pane component, wrapping it safely inside an autonomous floating utility window frame.
-     * @param dock The dock component target destined for detachment.
-     */
-    fun detach(dock: AbstractDock) {
-        removeDock(dock, false)
-
-        val screenSize = Toolkit.getDefaultToolkit().screenSize
-
-        SwingUtilities.invokeLater {
-            docks.add(dock)
-            dock.header.isVisible = false
-
-            JDialog(workspace.frame, false).apply {
-                defaultCloseOperation = JDialog.DISPOSE_ON_CLOSE
-                type = Window.Type.UTILITY
-                title = dock.title
-                contentPane = dock
-
-                dock.smallIcon?.let { setIconImage(it.toImage()) }
-
-                preferredSize = dock.floatDimension ?: when (sideLocation) {
-                    SwingConstants.SOUTH -> Dimension(screenSize.width * 3 / 4, 400)
-                    else -> Dimension(400, screenSize.height * 3 / 4)
-                }
-
-                addWindowListener(object : WindowAdapter() {
-                    override fun windowClosing(e: WindowEvent) {
-                        dock.run {
-                            floatDimension = this@apply.size
-                            lastFloatPosition = this@apply.location
-                            header.isVisible = true
-                        }
-                        addDock(dock)
-                    }
-                })
-
-                pack()
-                setLocationRelativeTo(workspace.frame)
-
-                dock.lastFloatPosition?.let { location = it }
-
-                isVisible = true
-            }
-        }
-    }
-
-    /**
-     * Migrates a registered tool window across onto an alternative structural sidebar alignment location.
-     * @param dock The dock target pane shifting positions.
-     * @param location Target placement coordinates (WEST, EAST, SOUTH).
-     */
-    fun move(dock: AbstractDock, location: Int) {
-        require(location == SwingConstants.WEST || location == SwingConstants.EAST || location == SwingConstants.SOUTH)
-
-        removeDock(dock)
-
-        when (location) {
-            SwingConstants.EAST -> workspace.rightSide.addDock(dock)
-            SwingConstants.WEST -> workspace.leftSide.addDock(dock)
-            SwingConstants.SOUTH -> workspace.southSide.addDock(dock)
+        private fun maybeShowPopup(e: MouseEvent) {
+            if (!e.isPopupTrigger) return
+            val button = e.component as? FlatToggleButton ?: return
+            val dock = (button.action as? DockToolAction)?.dock ?: return
+            createDockContextMenu(dock).show(e.component, e.x, e.y)
         }
     }
 
@@ -389,26 +549,68 @@ class DockSide(val workspace: Workspace, var split: FlatSplitPane, var sideLocat
 
         private val log = Logger.getLogger(DockSide::class.java.name)
 
-        /**
-         * Resolves the matching inner [AbstractDock] link assigned to a toolbar item's action context.
-         */
-        private fun getRelatedDock(button: FlatToggleButton): AbstractDock {
-            val action = button.action as DockToolAction
-            return action.dock
-        }
+        private val defaultDividerSize: Int
+            get() = UIManager.getInt("kdock.divider.size").takeIf { it > 0 } ?: 8
 
         /**
-         * Factory utility initializer configuring an integrated, theme-aware action toggle item for sidebar layouts.
+         * Creates the theme-aware toggle button representing a dock inside a side toolbar.
          */
-        fun createDockButton(dock: AbstractDock, parent: DockSide) = FlatToggleButton().apply {
-            val action = DockToolAction(dock, parent)
-            setAction(action)
-            text = null
-            toolTipText = action.getValue(Action.NAME)?.toString() ?: ""
+        internal fun createDockButton(dock: AbstractDock, parent: DockSide) = FlatToggleButton().apply {
+            action = DockToolAction(dock, parent)
+            hideActionText = true
             alignmentX = 0.5f
+            alignmentY = 0.5f
             isFocusable = false
             buttonType = FlatButton.ButtonType.toolBarButton
             addMouseListener(DockButtonListener)
         }
+    }
+}
+
+/**
+ * Builds the context menu of a dock, shared by its toolbar button and its header.
+ */
+internal fun createDockContextMenu(dock: AbstractDock): JPopupMenu {
+    val bundle = AbstractDock.bundle
+    val side = dock.side
+    val workspace = side?.workspace
+
+    return JPopupMenu().apply {
+        if (!dock.floating) {
+            add(JMenuItem(bundle.getString("menu.minimize")).apply {
+                isEnabled = side?.activeDock === dock
+                addActionListener { dock.minimize() }
+            })
+
+            add(JMenuItem(bundle.getString("menu.float")).apply {
+                isEnabled = side != null
+                addActionListener { dock.makeFloat() }
+            })
+        } else {
+            add(JMenuItem(bundle.getString("menu.dock")).apply {
+                addActionListener { dock.dockBack() }
+            })
+        }
+
+        add(JMenu(bundle.getString("menu.moveTo")).apply {
+            isEnabled = workspace != null
+
+            listOf(
+                SwingConstants.WEST to "menu.left",
+                SwingConstants.EAST to "menu.right",
+                SwingConstants.SOUTH to "menu.bottom",
+            ).forEach { (location, key) ->
+                add(JMenuItem(bundle.getString(key)).apply {
+                    isEnabled = workspace != null && workspace.isSideEnabled(location) && dock.sideLocation != location
+                    addActionListener { dock.moveToSide(location) }
+                })
+            }
+        })
+
+        addSeparator()
+
+        add(JMenuItem(bundle.getString("menu.hide")).apply {
+            addActionListener { dock.undock() }
+        })
     }
 }

@@ -26,20 +26,26 @@ package org.mth.docking
 
 import com.formdev.flatlaf.extras.components.FlatSplitPane
 import java.awt.BorderLayout
+import java.awt.Component
+import java.awt.KeyboardFocusManager
+import java.awt.event.ActionEvent
+import java.beans.PropertyChangeListener
 import java.io.File
 import java.util.logging.Logger
 import javax.swing.*
 import javax.swing.SwingConstants.*
 
 /**
- * Declares a clean tuple type mapping shortcut binding explicit [AbstractDock] components instances
- * with integer location bounds metrics.
+ * Pairs a dock with its preferred side location (WEST, EAST or SOUTH).
  */
 typealias DockInfo = Pair<AbstractDock, Int>
 
 /**
  * Main workspace container component managing layout topology, docking sidebars, split panes,
  * and persistence configurations.
+ *
+ * Like any Swing component, the workspace must be manipulated on the Event Dispatch Thread.
+ * Mutating methods invoked from other threads are re-scheduled on the EDT.
  *
  * @author Mattia Marelli
  * @since 2026
@@ -71,19 +77,21 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
         )
 
         /**
-         * Sets the physical dock alignment location constraint for southern layouts nodes.
-         * @param location Bound constants (e.g., SOUTH_EAST, SOUTH_WEST, SOUTH).
+         * Sets where the toolbar of the southern side is placed.
+         * @param location SOUTH (bottom of the window), SOUTH_WEST (below the west toolbar)
+         * or SOUTH_EAST (below the east toolbar).
          * @return This builder instance for method chaining.
          */
         fun southDockLocation(location: Int): WorkspaceBuilder {
-            require(location == SOUTH_EAST || location == SOUTH_WEST || location == SOUTH)
+            require(location == SOUTH_EAST || location == SOUTH_WEST || location == SOUTH) {
+                "Invalid south dock location: $location"
+            }
             this.southDockLocation = location
             return this
         }
 
         /**
          * Sets the layout stretching behavior for the southern sidebar panel.
-         * @param mode Target layout rendering logic variant strategy option.
          * @return This builder instance for method chaining.
          */
         fun southLayoutMode(mode: SouthLayoutMode): WorkspaceBuilder {
@@ -91,67 +99,81 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
             return this
         }
 
-        /** Sets whether the southern dock pane panel control element is drawn on screen. */
+        /** Enables or disables the southern side. A disabled side has no toolbar and accepts no docks. */
         fun southDockVisible(isVisible: Boolean): WorkspaceBuilder {
             this.southDockVisible = isVisible
             return this
         }
 
-        /** Sets whether the western dock pane panel control element is drawn on screen. */
+        /** Enables or disables the western side. A disabled side has no toolbar and accepts no docks. */
         fun westDockVisible(isVisible: Boolean): WorkspaceBuilder {
             this.westDockVisible = isVisible
             return this
         }
 
-        /** Sets whether the eastern dock pane panel control element is drawn on screen. */
+        /** Enables or disables the eastern side. A disabled side has no toolbar and accepts no docks. */
         fun eastDockVisible(isVisible: Boolean): WorkspaceBuilder {
             this.eastDockVisible = isVisible
             return this
         }
 
         /**
-         * Injects the dynamic component initialization builder provider callback logic mapping IDs to concrete views instances.
-         * @param factory The operational lambda expression factory method to bind.
+         * Sets the factory resolving a dock id into a dock instance and its preferred location.
+         * The factory may return `null` for unknown ids. It is used both by [dock] and when restoring
+         * a saved layout.
          * @return This builder instance for method chaining.
          */
-        fun setSingleDockFactory(factory: (String) -> DockInfo): WorkspaceBuilder {
+        fun setSingleDockFactory(factory: (String) -> DockInfo?): WorkspaceBuilder {
             this.singleDockFactory = factory
             return this
         }
 
-        /** Attaches the foundational fixed mid canvas node element rendering inside the center window. */
+        /** Sets the central component of the workspace. */
         fun setCentralComponent(component: JComponent): WorkspaceBuilder {
             this.centralComponent = component
             return this
         }
 
         /**
-         * Pre-registers a specific docking layout item entry block attached to explicit sides regions bounds.
-         * @param dockId The registration lookup string identifier key.
-         * @param location Target structural sidebar node location code.
+         * Registers a dock to be created (through the factory) and attached at startup.
+         * @param dockId The dock id, resolved by the factory.
+         * @param location WEST, EAST or SOUTH.
          * @return This builder instance for method chaining.
          */
         fun dock(dockId: String, location: Int): WorkspaceBuilder {
-            require(location == WEST || location == SOUTH || location == EAST)
+            require(isDockLocation(location)) { "Invalid dock location: $location" }
             docks[location]?.add(dockId)
             return this
         }
 
         /**
-         * Assembles, normalizes layout settings properties, initializes global parameters defaults
-         * and outputs a fully built [Workspace] instance.
-         * @return The ready-to-render [Workspace] panel instance.
+         * Validates the configuration and creates the [Workspace].
+         * @throws IllegalStateException if a dock has been registered on a disabled side.
          */
         fun build(): Workspace {
             if (UIManager.getInt("kdock.divider.size") == 0) {
                 UIManager.put("kdock.divider.size", 8)
             }
+
+            val enabled = mapOf(WEST to westDockVisible, EAST to eastDockVisible, SOUTH to southDockVisible)
+            docks.forEach { (location, ids) ->
+                check(ids.isEmpty() || enabled[location] == true) {
+                    "Docks $ids are registered on a disabled side ($location)"
+                }
+            }
+
             return Workspace(this)
         }
     }
 
     internal var singleDockFactory: (String) -> DockInfo? = builder.singleDockFactory
     internal val southLayoutMode = builder.southLayoutMode
+
+    private val enabledSides: Set<Int> = buildSet {
+        if (builder.westDockVisible) add(WEST)
+        if (builder.eastDockVisible) add(EAST)
+        if (builder.southDockVisible) add(SOUTH)
+    }
 
     val leftDockToolArea = JPanel(BorderLayout())
     val rightDockToolArea = JPanel(BorderLayout())
@@ -164,8 +186,11 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
     val southSide = DockSide(this, southSplit, SOUTH)
     val rightSide = DockSide(this, rightSplit, EAST)
 
-    /** Aggregates and returns a linear read-only list containing all active components handles. */
-    val docks get() = leftSide.docks + rightSide.docks + southSide.docks
+    /** All the docks registered into the workspace (floating ones included). */
+    val docks: Set<AbstractDock> get() = leftSide.docks + rightSide.docks + southSide.docks
+
+    /** Tracks the focus owner to highlight the header of the dock containing it. */
+    private val focusListener = PropertyChangeListener { e -> updateActiveDock(e.newValue as? Component) }
 
     init {
         layout = BorderLayout()
@@ -177,7 +202,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
         leftDockToolArea.run {
             border = BorderFactory.createEmptyBorder(0, 3, 5, 2)
-            add(leftSide.toolBar, BorderLayout.NORTH)
+            if (builder.westDockVisible) add(leftSide.toolBar, BorderLayout.NORTH)
 
             if (builder.southDockVisible && builder.southDockLocation == SOUTH_WEST) {
                 add(southSide.toolBar, BorderLayout.SOUTH)
@@ -186,7 +211,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
         rightDockToolArea.run {
             border = BorderFactory.createEmptyBorder(0, 2, 5, 3)
-            add(rightSide.toolBar, BorderLayout.NORTH)
+            if (builder.eastDockVisible) add(rightSide.toolBar, BorderLayout.NORTH)
 
             if (builder.southDockVisible && builder.southDockLocation == SOUTH_EAST) {
                 add(southSide.toolBar, BorderLayout.SOUTH)
@@ -225,94 +250,124 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
             }
         }
 
-        add(leftDockToolArea, BorderLayout.WEST)
-        add(rightDockToolArea, BorderLayout.EAST)
+        if (leftDockToolArea.componentCount > 0) add(leftDockToolArea, BorderLayout.WEST)
+        if (rightDockToolArea.componentCount > 0) add(rightDockToolArea, BorderLayout.EAST)
+
+        // docks are attached on the EDT, possibly later: duplicates are detected locally
+        val registeredIds = mutableSetOf<String>()
 
         builder.docks.forEach { (location, ids) ->
             ids.forEach { id ->
-                singleDockFactory.invoke(id)?.let { (dock, _) ->
-                    if (isAlreadyDocked(id)) {
-                        log.warning("Single dock with id $id already docked")
-                    } else {
-                        addDock(dock, location)
-                    }
+                if (!registeredIds.add(id)) {
+                    log.warning("Single dock with id $id already docked")
+                } else {
+                    singleDockFactory.invoke(id)?.let { (dock, _) -> addDock(dock, location) }
+                }
+            }
+        }
+    }
+
+    /** Whether the side at [location] (WEST, EAST, SOUTH) is enabled. */
+    fun isSideEnabled(location: Int): Boolean = location in enabledSides
+
+    /** Returns the side at [location] (WEST, EAST, SOUTH). */
+    fun sideAt(location: Int): DockSide = when (location) {
+        WEST -> leftSide
+        EAST -> rightSide
+        SOUTH -> southSide
+        else -> throw IllegalArgumentException("Invalid side location: $location")
+    }
+
+    /**
+     * Checks if a dock with the given id is registered into the workspace.
+     */
+    fun isAlreadyDocked(id: String): Boolean = docks.any { it.id == id }
+
+    /** Returns the registered dock with the given id, if any. */
+    fun getDock(id: String): AbstractDock? = docks.firstOrNull { it.id == id }
+
+    /** Displays the dock with the given id (or brings its floating window to front). */
+    fun showDock(id: String) {
+        onEdt { getDock(id)?.toFront() }
+    }
+
+    /** Hides the dock with the given id, collapsing its side, if it is the displayed one. */
+    fun hideDock(id: String) {
+        onEdt { getDock(id)?.minimize() }
+    }
+
+    /**
+     * Creates the dock with the given id through the factory and attaches it to its preferred side.
+     * Does nothing if the id is already docked or unknown to the factory.
+     */
+    fun dock(id: String) {
+        onEdt {
+            if (isAlreadyDocked(id)) {
+                log.warning("Single dock with id $id already docked")
+                return@onEdt
+            }
+
+            singleDockFactory.invoke(id)?.let { (dock, location) ->
+                val target = resolveLocation(location)
+
+                if (target == null) {
+                    log.warning { "No enabled side available for dock $id" }
+                } else {
+                    addDock(dock, target)
                 }
             }
         }
     }
 
     /**
-     * Checks if a unique target identifier has already been registered inside any localized sidebar list node.
-     * @param id The component string reference lookup key.
-     * @return True if the target component is already attached.
-     */
-    fun isAlreadyDocked(id: String): Boolean = docks.any { it.id == id }
-
-    /** Brings a registered visible component layout view straight to the front layer of its parent dock side. */
-    fun showDock(id: String) {
-        docks.firstOrNull { it.id == id }?.toFront()
-    }
-
-    /**
-     * Programmatically dynamically requests the construction and layout insertion of an item using global factory rules.
-     * @param id The key identity of the layout node view element to mount.
-     */
-    fun dock(id: String) {
-        singleDockFactory.invoke(id)?.let { (dock, loc) ->
-            if (isAlreadyDocked(id)) {
-                log.warning("Single dock with id $id already docked")
-                return
-            }
-            addDock(dock, loc)
-        }
-    }
-
-    /**
-     * Appends an active customized view object component directly into the targeted panel container mapping.
-     * @param tool The panel view class instance reference to load.
-     * @param location Structural index targets constants (WEST, EAST, SOUTH).
+     * Attaches a dock to a side.
+     * @param tool The dock to attach.
+     * @param location WEST, EAST or SOUTH.
+     * @throws IllegalArgumentException if [location] is not valid or refers to a disabled side.
      */
     fun addDock(tool: AbstractDock, location: Int) {
-        require(location == WEST || location == EAST || location == SOUTH)
-        when (location) {
-            WEST -> leftSide.addDock(tool)
-            EAST -> rightSide.addDock(tool)
-            SOUTH -> southSide.addDock(tool)
-        }
+        require(isDockLocation(location)) { "Invalid dock location: $location" }
+        require(isSideEnabled(location)) { "Side $location is disabled" }
+
+        sideAt(location).addDock(tool)
     }
 
     /**
-     * Programmatically swaps or assigns the main center canvas viewport component,
-     * routing it dynamically based on the active structural layout mode hierarchy rules.
+     * Replaces the central component, routing it according to the [SouthLayoutMode].
      * @param component The new center component to draw.
      */
     fun setMainComponent(component: JComponent) {
-        when (southLayoutMode) {
-            SouthLayoutMode.EXTENDED -> rightSplit.leftComponent = component
-            SouthLayoutMode.COMPRESSED -> southSplit.topComponent = component
+        onEdt {
+            when (southLayoutMode) {
+                SouthLayoutMode.EXTENDED -> rightSplit.leftComponent = component
+                SouthLayoutMode.COMPRESSED -> southSplit.topComponent = component
+            }
+
+            revalidate()
+            repaint()
         }
     }
 
     /**
-     * Looks up up the ancestral tree structure fetching the parent [JFrame] context hosting this workspace panel.
+     * The [JFrame] hosting this workspace, if any.
      */
     val frame: JFrame?
         get() = SwingUtilities.getWindowAncestor(this) as? JFrame
 
     /**
-     * Saves the current workspace layout topology into a file destination.
-     * @param targetFile The file instance reference where data properties are written.
+     * Saves the current workspace layout into a file. The state is captured on the EDT,
+     * while the file is written on the calling thread.
+     * @param targetFile The destination file.
      */
     fun saveLayoutConfiguration(targetFile: File) {
-        PersistenceManager.run {
-            layoutPersister.save(captureState(this@Workspace), targetFile)
-        }
+        val state = onEdtAndWait { PersistenceManager.captureState(this) }
+        PersistenceManager.layoutPersister.save(state, targetFile)
     }
 
     /**
-     * Attempts to load and restore the workspace layout configuration state hierarchy from a properties file.
-     * Aborts parsing processing cleanly if the referenced configuration file does not exist.
-     * @param sourceFile The layout state properties database target file to process.
+     * Loads and restores a layout saved with [saveLayoutConfiguration]. The file is read on the calling
+     * thread, while the layout is restored on the EDT. Missing or unreadable files are ignored.
+     * @param sourceFile The layout file.
      */
     fun loadLayoutConfiguration(sourceFile: File) {
         if (!sourceFile.exists()) {
@@ -320,16 +375,78 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
             return
         }
 
-        PersistenceManager.run {
-            val state = layoutPersister.load(sourceFile)
+        val state = PersistenceManager.layoutPersister.load(sourceFile)
 
-            if (state == null) {
-                log.info { "Cannot load layout from file. Skipping layout restoration." }
-                return
-            }
-
-            restoreState(this@Workspace, state)
+        if (state == null) {
+            log.info { "Cannot load layout from file. Skipping layout restoration." }
+            return
         }
+
+        PersistenceManager.restoreState(this, state)
+    }
+
+    /**
+     * Chooses the side where a dock should go: [preferred] if enabled, otherwise [fallback]
+     * if enabled, otherwise the first enabled side (`null` if every side is disabled).
+     */
+    internal fun resolveLocation(preferred: Int, fallback: Int? = null): Int? = when {
+        isSideEnabled(preferred) -> preferred
+        fallback != null && isSideEnabled(fallback) -> fallback
+        else -> listOf(WEST, EAST, SOUTH).firstOrNull { isSideEnabled(it) }
+    }
+
+    // ----------------------------------------------------------------------------- accelerators
+
+    private fun acceleratorKey(dock: AbstractDock) = "kdock.toggle.${dock.id}"
+
+    internal fun registerAccelerator(dock: AbstractDock) {
+        val keyStroke = dock.accelerator ?: return
+        val key = acceleratorKey(dock)
+        val inputMap = getInputMap(WHEN_IN_FOCUSED_WINDOW)
+
+        inputMap.get(keyStroke)?.takeIf { it != key }?.let {
+            log.warning { "Accelerator $keyStroke of dock '${dock.id}' overrides the binding '$it'" }
+        }
+
+        inputMap.put(keyStroke, key)
+        actionMap.put(key, object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) {
+                dock.side?.toggle(dock)
+            }
+        })
+    }
+
+    internal fun unregisterAccelerator(dock: AbstractDock) {
+        val key = acceleratorKey(dock)
+        val inputMap = getInputMap(WHEN_IN_FOCUSED_WINDOW)
+
+        inputMap.keys()?.filter { inputMap.get(it) == key }?.forEach { inputMap.remove(it) }
+        actionMap.remove(key)
+    }
+
+    // ----------------------------------------------------------------------------- focus tracking
+
+    override fun addNotify() {
+        super.addNotify()
+        KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            .addPropertyChangeListener("permanentFocusOwner", focusListener)
+    }
+
+    override fun removeNotify() {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            .removePropertyChangeListener("permanentFocusOwner", focusListener)
+        super.removeNotify()
+    }
+
+    private fun updateActiveDock(focusOwner: Component?) {
+        // focus moved to another application: keep the current highlight
+        if (focusOwner == null) return
+
+        val dock = focusOwner as? AbstractDock
+            ?: SwingUtilities.getAncestorOfClass(AbstractDock::class.java, focusOwner) as? AbstractDock
+        val target = dock?.takeIf { it.side?.workspace === this }
+
+        docks.forEach { it.isActive = it === target }
     }
 
     companion object {

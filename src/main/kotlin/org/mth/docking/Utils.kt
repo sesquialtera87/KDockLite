@@ -24,13 +24,12 @@
 
 package org.mth.docking
 
-import java.awt.Graphics2D
-import java.awt.Image
+import com.formdev.flatlaf.util.UIScale
+import java.awt.*
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
-import javax.swing.Icon
-import javax.swing.ImageIcon
-import javax.swing.JComponent
-import javax.swing.UIManager
+import javax.swing.*
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -99,9 +98,9 @@ internal fun <T> swingProperty(comp: JComponent, initialValue: T): ReadWriteProp
 
                 val event = java.beans.PropertyChangeEvent(comp, property.name, oldValue, value)
 
-                // firePropertyChange non è invocabile da qui (protected): replichiamo
-                // manualmente il suo filtro. I listener "nudi" ricevono sempre l'evento;
-                // quelli avvolti in un PropertyChangeListenerProxy solo se il nome combacia.
+                // firePropertyChange is protected and cannot be called from here, so its filter
+                // is replicated: plain listeners always get the event, listeners wrapped in a
+                // PropertyChangeListenerProxy only when the property name matches.
                 comp.propertyChangeListeners.forEach { listener ->
                     when (listener) {
                         is java.beans.PropertyChangeListenerProxy ->
@@ -121,3 +120,101 @@ internal fun <T> swingProperty(comp: JComponent, initialValue: T): ReadWriteProp
  * Resolves the primary foreground boundary color assigned to standard label component structures.
  */
 internal val DEFAULT_COLOR get() = UIManager.getColor("Label.foreground")
+
+/**
+ * Runs [block] on the Event Dispatch Thread: immediately if the caller is already on the EDT,
+ * otherwise asynchronously via [SwingUtilities.invokeLater].
+ *
+ * Every mutating operation of the framework goes through this helper, so that operations requested
+ * from the EDT are applied synchronously (and in order), while calls from other threads are
+ * serialized on the EDT queue.
+ */
+internal inline fun onEdt(crossinline block: () -> Unit) {
+    if (SwingUtilities.isEventDispatchThread()) block() else SwingUtilities.invokeLater { block() }
+}
+
+/**
+ * Runs [block] on the Event Dispatch Thread and waits for its result.
+ * Must not be called while holding locks that the EDT may need.
+ */
+internal fun <T> onEdtAndWait(block: () -> T): T {
+    if (SwingUtilities.isEventDispatchThread()) return block()
+
+    var result: Result<T>? = null
+    SwingUtilities.invokeAndWait { result = runCatching(block) }
+    return result!!.getOrThrow()
+}
+
+/** Returns true if [location] is one of the three dockable sides (WEST, EAST, SOUTH). */
+internal fun isDockLocation(location: Int): Boolean =
+    location == SwingConstants.WEST || location == SwingConstants.EAST || location == SwingConstants.SOUTH
+
+/**
+ * Checks whether a window with the given bounds would be reachable by the user, i.e. whether
+ * a reasonable portion of it intersects at least one of the available screens.
+ * Useful when restoring windows saved on a monitor that is no longer connected.
+ */
+internal fun isReachableOnScreen(bounds: Rectangle): Boolean {
+    if (GraphicsEnvironment.isHeadless()) return true
+
+    return GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.any { device ->
+        val visible = device.defaultConfiguration.bounds.intersection(bounds)
+        !visible.isEmpty && visible.width >= 64 && visible.height >= 32
+    }
+}
+
+/** Human-readable representation of a [KeyStroke], e.g. `Alt+1`. */
+internal fun KeyStroke.toDisplayString(): String {
+    val modifiers = InputEvent.getModifiersExText(modifiers)
+    val key = KeyEvent.getKeyText(keyCode)
+    return if (modifiers.isEmpty()) key else "$modifiers+$key"
+}
+
+/**
+ * Returns the first component inside [root] able to receive the keyboard focus,
+ * according to the standard Swing traversal policy.
+ */
+internal fun findFocusableComponent(root: Container): Component? =
+    runCatching { LayoutFocusTraversalPolicy().getFirstComponent(root) }.getOrNull()
+
+/**
+ * Fallback icon used by toolbar buttons of docks that do not declare any icon:
+ * draws the first letter of the dock title inside a rounded frame.
+ * Colors are read from the [UIManager] at paint time, so the icon follows Look-and-Feel changes.
+ */
+internal class LetterIcon(private val textSupplier: () -> String?) : Icon {
+
+    private val size get() = UIScale.scale(16)
+
+    override fun getIconWidth() = size
+
+    override fun getIconHeight() = size
+
+    override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
+        val letter = textSupplier()?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+        val g2 = g.create() as Graphics2D
+
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+
+            val color = (c?.takeIf { it.isEnabled }?.foreground)
+                ?: UIManager.getColor("Label.disabledForeground")
+                ?: DEFAULT_COLOR
+                ?: Color.GRAY
+
+            val arc = UIScale.scale(5)
+            g2.color = color
+            g2.stroke = BasicStroke(UIScale.scale(1f))
+            g2.drawRoundRect(x, y, size - 1, size - 1, arc, arc)
+
+            g2.font = (c?.font ?: UIManager.getFont("Label.font")).deriveFont(Font.BOLD, size * 0.6f)
+            val fm = g2.fontMetrics
+            val tx = x + (size - fm.stringWidth(letter)) / 2f
+            val ty = y + (size - fm.height) / 2f + fm.ascent
+            g2.drawString(letter, tx, ty)
+        } finally {
+            g2.dispose()
+        }
+    }
+}
