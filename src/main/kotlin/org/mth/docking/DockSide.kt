@@ -635,6 +635,13 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         toolBar.repaint()
     }
 
+    /** Re-reads titles, tooltips and icons of the toolbar buttons. */
+    internal fun refreshButtons() {
+        buttons.values.forEach { (it.action as? DockToolAction)?.refresh() }
+        toolBar.revalidate()
+        toolBar.repaint()
+    }
+
     private fun updateButtons() {
         buttons.forEach { (dock, button) -> button.isSelected = dock.visibleOnScreen }
     }
@@ -662,7 +669,11 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
 
             putValue(NAME, dock.title ?: dock.id)
             putValue(SHORT_DESCRIPTION, accelerator?.let { "$description (${it.toDisplayString()})" } ?: description)
-            putValue(SMALL_ICON, dock.smallIcon ?: dock.largeIcon ?: fallbackIcon)
+            val icon = when (side.workspace.toolbarIconStyle) {
+                ToolbarIconStyle.SMALL -> dock.smallIcon ?: dock.largeIcon
+                ToolbarIconStyle.LARGE -> dock.largeIcon ?: dock.smallIcon
+            }
+            putValue(SMALL_ICON, icon ?: fallbackIcon)
             putValue(ACCELERATOR_KEY, accelerator)
         }
 

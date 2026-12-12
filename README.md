@@ -165,6 +165,9 @@ so switching between light and dark themes at runtime is fully supported.
 - **Drag & drop**: drag a toolbar button to reorder the docks of a side, or drop it on another toolbar
   to move the dock there; an insertion line shows the drop position and `Esc` cancels. Disable it with
   `toolbarDragEnabled(false)`; the color of the line is `kdock.dropIndicator.color`.
+- **Toolbar icons**: buttons show the dock `smallIcon` (falling back to `largeIcon`); use
+  `toolbarIconStyle(ToolbarIconStyle.LARGE)` in the builder, or `workspace.toolbarIconStyle` at runtime,
+  to show the larger header icon instead.
 - **Keyboard shortcuts**: override `AbstractDock.accelerator` to toggle a dock from anywhere in its window.
 - **Active dock**: the header of the dock containing the keyboard focus is highlighted;
   double-clicking a header collapses its side.

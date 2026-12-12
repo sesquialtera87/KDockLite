@@ -23,6 +23,8 @@ A robustness overhaul of the docking framework, plus new interaction features.
   double click on a header to collapse its side.
 - New API: `Workspace.getDock`, `hideDock`, `sideAt`, `isSideEnabled`, `DockSide.reorderDock`,
   `AbstractDock.dockBack`, `focusContent`.
+- `toolbarIconStyle(ToolbarIconStyle.SMALL | LARGE)` (also `workspace.toolbarIconStyle` at runtime)
+  chooses whether toolbar buttons show the dock `smallIcon` or `largeIcon`.
 - New UI keys: `kdock.header.activeBackground`, `kdock.header.separatorColor`,
   `kdock.header.showSeparator`, `kdock.dropIndicator.color`.
 - Test suite covering the workspace behaviour and the layout persistence.
@@ -47,6 +49,7 @@ A robustness overhaul of the docking framework, plus new interaction features.
 - `AbstractDock.visibleOnScreen` is read-only; `side` has an internal setter.
 - `DockSide.createDockButton` is no longer public.
 - Toolbar buttons use `smallIcon` (falling back to `largeIcon`), as documented; previously `largeIcon` won.
+  Use `toolbarIconStyle(ToolbarIconStyle.LARGE)` to keep the previous look.
 - While floating, a dock keeps its toolbar button.
 - `WorkspaceState` has a new `hiddenDockIds` field (default empty): custom `LayoutPersister`s
   should store it. Java code calling its constructor directly must be recompiled.
