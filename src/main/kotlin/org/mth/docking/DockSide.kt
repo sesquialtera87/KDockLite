@@ -143,6 +143,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         rebuildToolbar()
 
         if (fire) dock.onDock()
+        workspace.fireDockEvent(DockEventType.DOCKED, dock, newLocation = sideLocation)
     }
 
     /**
@@ -160,11 +161,14 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         dockSet.remove(dock)
         buttons.remove(dock)?.let { (it.action as? DockToolAction)?.dispose() }
         workspace.unregisterAccelerator(dock)
+        val wasActive = dock.isActive
         dock.isActive = false
         dock.side = null
         rebuildToolbar()
 
+        if (wasActive) workspace.fireDockEvent(DockEventType.DEACTIVATED, dock, newLocation = null)
         if (fire) dock.onUndock()
+        workspace.fireDockEvent(DockEventType.UNDOCKED, dock, oldLocation = sideLocation, newLocation = null)
     }
 
     /**
@@ -192,6 +196,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
             remove(previous)
             activeDock = null
             previous.onHide()
+            workspace.fireDockEvent(DockEventType.HIDDEN, previous)
         }
 
         refreshUIIfNeeded(dock)
@@ -205,6 +210,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         repaint()
 
         dock.onShow()
+        workspace.fireDockEvent(DockEventType.SHOWN, dock)
     }
 
     /**
@@ -228,6 +234,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         repaint()
 
         if (fire) dock.onHide()
+        workspace.fireDockEvent(DockEventType.HIDDEN, dock)
     }
 
     /** Collapses this side only if [dock] is the one currently displayed. */
@@ -304,6 +311,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         }
 
         dock.onShow()
+        workspace.fireDockEvent(DockEventType.FLOATED, dock)
     }
 
     /**
@@ -315,6 +323,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         if (dock.side !== this || !dock.floating) return@onEdt
 
         closeFloatingWindow(dock, fire = true)
+        workspace.fireDockEvent(DockEventType.ATTACHED, dock)
         if (show) showComponent(dock)
     }
 
@@ -340,6 +349,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
 
             removeDock(dock)
             target.addDock(dock)
+            workspace.fireDockEvent(DockEventType.MOVED, dock, oldLocation = sideLocation, newLocation = location)
 
             if (wasVisible) target.showComponent(dock)
         }
