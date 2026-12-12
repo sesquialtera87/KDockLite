@@ -114,10 +114,41 @@ By targeting the custom `"kdock.*"` property keys before building your UI, you c
 | `kdock.divider.size`      | `Int`   | The divider size of the component splitter (`FlatSplitPane`).                       |
 | `kdock.icon.minimize`     | `Icon`  | The icon of the header button which minimizes the dock.                             |
 | `kdock.icon.close`        | `Icon`  | The icon of the header button which closes the dock.                                |
+| `kdock.header.activeBackground` | `Color` | Header background of the dock owning the keyboard focus (defaults to a tint of the accent color). |
+| `kdock.header.separatorColor`   | `Color` | Color of the line between header and content (defaults to `Component.borderColor`).            |
+| `kdock.header.showSeparator`    | `Boolean` | Set to `false` to remove the header separator line.                                          |
+
+Icons and colors are re-read when the Look-and-Feel changes (e.g. after `FlatLaf.updateUI()`),
+so switching between light and dark themes at runtime is fully supported.
+
+## Interaction
+
+- **Toolbar buttons** toggle their dock: a click shows (and focuses) a hidden dock, hides a visible one,
+  or brings a floating window to front. Docks without icons get a letter icon built from their title.
+- **Context menu** (right click on a toolbar button or on a dock header): *Minimize*, *Float* / *Dock*,
+  *Move to* (left, right, bottom) and *Hide*. Menu labels are localized (English and Italian are bundled).
+- **Keyboard shortcuts**: override `AbstractDock.accelerator` to toggle a dock from anywhere in its window.
+- **Active dock**: the header of the dock containing the keyboard focus is highlighted;
+  double-clicking a header collapses its side.
+- **Disabled sides**: `westDockVisible(false)` (and the east/south counterparts) remove a side entirely:
+  its toolbar is not shown and no dock can be attached or moved there.
+
+## Lifecycle and threading
+
+`onDock`/`onUndock` are invoked when a dock enters/leaves the workspace (moving it to another side counts
+as an undock followed by a dock), `onShow`/`onHide` when it becomes visible/hidden, inside its side or as a
+floating window.
+
+Like any Swing component, the workspace must be used on the Event Dispatch Thread. Operations invoked on
+the EDT are applied synchronously; calls coming from other threads are queued on the EDT.
+`saveLayoutConfiguration` and `loadLayoutConfiguration` can be called from any thread: the layout is
+captured/applied on the EDT, while the file is accessed on the calling thread.
 
 ## State Persistence
 
-Saving and loading the user's customized sidebar state layout requires just a simple method invoke target:
+Saving and loading the user's customized sidebar state layout requires just a simple method invoke target.
+Files are written atomically, and floating windows saved on a monitor that is no longer available are
+re-centered on the main window.
 
 ```kotlin
 val configFile = File("user-layout.properties")
