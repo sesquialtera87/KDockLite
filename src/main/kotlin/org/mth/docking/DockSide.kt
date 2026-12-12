@@ -164,6 +164,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         dock.setUpDock()
         buttons[dock] = createDockButton(dock, this)
         workspace.registerAccelerator(dock)
+        workspace.markDocked(dock.id)
         rebuildToolbar()
 
         if (fire) dock.onDock()
@@ -186,6 +187,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         dockSet.remove(dock)
         buttons.remove(dock)?.let { (it.action as? DockToolAction)?.dispose() }
         workspace.unregisterAccelerator(dock)
+        workspace.markClosed(dock.id)
         val wasActive = dock.isActive
         dock.isActive = false
         dock.side = null

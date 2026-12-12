@@ -203,6 +203,27 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
     private val dockListeners = CopyOnWriteArrayList<DockListener>()
 
+    private val closedIds = LinkedHashSet<String>()
+
+    /**
+     * Ids of the docks removed from the workspace (e.g. closed by the user with *Hide*) and not docked
+     * again since. They are saved with the layout, so that restoring it does not bring them back.
+     */
+    val closedDockIds: Set<String> get() = closedIds.toSet()
+
+    internal fun markClosed(id: String) {
+        closedIds += id
+    }
+
+    internal fun markDocked(id: String) {
+        closedIds -= id
+    }
+
+    internal fun resetClosedDocks(ids: Collection<String>) {
+        closedIds.clear()
+        closedIds += ids
+    }
+
     /** Whether toolbar buttons can be dragged to reorder docks or move them to another side. */
     var toolbarDragEnabled: Boolean = builder.toolbarDragEnabled
 
