@@ -13,6 +13,41 @@ Java and Kotlin desktop applications built on top of [FlatLaf](https://www.formd
 This framework allows developers to build flexible IDE-like user interfaces with collapsible sidebars,
 tear-out floating utility windows, and robust layout persistence.
 
+## Installation
+
+KDockLite is distributed through [JitPack](https://jitpack.io/#sesquialtera87/KDockLite).
+
+**Maven**
+
+```xml
+<repositories>
+    <repository>
+        <id>jitpack.io</id>
+        <url>https://jitpack.io</url>
+    </repository>
+</repositories>
+
+<dependency>
+    <groupId>com.github.sesquialtera87</groupId>
+    <artifactId>KDockLite</artifactId>
+    <version>2.0.0</version>
+</dependency>
+```
+
+**Gradle (Kotlin DSL)**
+
+```kotlin
+repositories {
+    maven("https://jitpack.io")
+}
+
+dependencies {
+    implementation("com.github.sesquialtera87:KDockLite:2.0.0")
+}
+```
+
+See the [CHANGELOG](CHANGELOG.md) for the release notes.
+
 ## Key Features
 
 - **Tri-Sidebar Anchor Topology**: Seamlessly dock panels to the `WEST`, `EAST`, or `SOUTH` regions of your application.
