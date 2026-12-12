@@ -339,6 +339,12 @@ private fun lookAndFeelMenu(workspace: Workspace) = JMenu("Aspetto").apply {
     add(JCheckBoxMenuItem("Drag & drop nelle toolbar", workspace.toolbarDragEnabled).apply {
         addActionListener { workspace.toolbarDragEnabled = isSelected }
     })
+
+    add(JCheckBoxMenuItem("Icone grandi nelle toolbar", workspace.toolbarIconStyle == ToolbarIconStyle.LARGE).apply {
+        addActionListener {
+            workspace.toolbarIconStyle = if (isSelected) ToolbarIconStyle.LARGE else ToolbarIconStyle.SMALL
+        }
+    })
 }
 
 private fun sideName(location: Int?) = when (location) {

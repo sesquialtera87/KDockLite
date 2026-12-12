@@ -42,6 +42,15 @@ import javax.swing.SwingConstants.*
  */
 typealias DockInfo = Pair<AbstractDock, Int>
 
+/** Which icon of a dock is shown by its toolbar button. */
+enum class ToolbarIconStyle {
+    /** [AbstractDock.smallIcon], falling back to [AbstractDock.largeIcon] (default). */
+    SMALL,
+
+    /** [AbstractDock.largeIcon] (the one of the header), falling back to [AbstractDock.smallIcon]. */
+    LARGE,
+}
+
 /**
  * Main workspace container component managing layout topology, docking sidebars, split panes,
  * and persistence configurations.
@@ -73,6 +82,7 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
         internal var centralComponent: JComponent? = null
         internal var southLayoutMode = SouthLayoutMode.COMPRESSED
         internal var toolbarDragEnabled = true
+        internal var toolbarIconStyle = ToolbarIconStyle.SMALL
         internal val docks = mapOf(
             WEST to mutableSetOf(),
             EAST to mutableSetOf(),
@@ -137,6 +147,12 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
          */
         fun toolbarDragEnabled(enabled: Boolean): WorkspaceBuilder {
             this.toolbarDragEnabled = enabled
+            return this
+        }
+
+        /** Chooses which icon of the docks is shown by the toolbar buttons (default [ToolbarIconStyle.SMALL]). */
+        fun toolbarIconStyle(style: ToolbarIconStyle): WorkspaceBuilder {
+            this.toolbarIconStyle = style
             return this
         }
 
@@ -226,6 +242,15 @@ class Workspace private constructor(builder: WorkspaceBuilder) : JPanel() {
 
     /** Whether toolbar buttons can be dragged to reorder docks or move them to another side. */
     var toolbarDragEnabled: Boolean = builder.toolbarDragEnabled
+
+    /** Which icon of the docks is shown by the toolbar buttons. Can be changed at runtime. */
+    var toolbarIconStyle: ToolbarIconStyle = builder.toolbarIconStyle
+        set(value) {
+            if (field != value) {
+                field = value
+                onEdt { listOf(leftSide, rightSide, southSide).forEach { it.refreshButtons() } }
+            }
+        }
 
     /** True while a toolbar button is being dragged: empty toolbars then expand to accept drops. */
     internal var toolbarDragActive: Boolean = false
