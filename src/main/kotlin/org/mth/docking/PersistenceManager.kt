@@ -75,6 +75,12 @@ object PersistenceManager {
         }
 
         override fun load(output: File): WorkspaceState? {
+            // a missing layout is not an error (e.g. first start of the application)
+            if (!output.isFile) {
+                log.fine { "Layout file [${output.name}] not found" }
+                return null
+            }
+
             try {
                 val props = Properties().apply {
                     output.inputStream().buffered().use { stream -> load(stream) }
