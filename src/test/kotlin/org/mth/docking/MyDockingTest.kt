@@ -51,7 +51,9 @@ import javax.swing.event.MenuListener
  * - Scorciatoie Alt+1 ... Alt+5 per aprire/chiudere i dock.
  * - Header: evidenziato quando il dock ha il focus, doppio clic per ridurre, clic destro per il menu.
  * - Dock senza icona ("Structure"): icona con la lettera iniziale.
- * - Il dock "Event Log" riceve tutti i DockEvent e aggiorna il proprio titolo (proprietà reattive).
+ * - Il dock "Event Log" riceve tutti i DockEvent e aggiorna il proprio titolo (proprietà reattive);
+ *   quando è nascosto, il suo pulsante mostra un badge con il numero di eventi non visti.
+ * - Menu Finestre > "Badge su Properties": badge a punto sul pulsante di Properties.
  * - Menu Finestre: apre i dock chiusi, anche quelli non agganciati all'avvio ("Notes").
  * - Menu Layout: salva, ripristina, layout predefinito. I dock chiusi restano chiusi dopo il ripristino.
  * - Menu Aspetto: cambio di tema a runtime, drag & drop attivabile/disattivabile.
@@ -190,6 +192,7 @@ private fun createAndShowDemo() {
     val statusBar = JLabel(" ").apply { border = BorderFactory.createEmptyBorder(3, 8, 3, 8) }
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
     var eventCount = 0
+    var unseenEvents = 0
 
     workspace.addDockListener { e ->
         val description = buildString {
@@ -209,6 +212,14 @@ private fun createAndShowDemo() {
             log.textArea.append("${LocalTime.now().format(timeFormat)}  $description\n")
             log.textArea.caretPosition = log.textArea.document.length
             log.title = "Event Log ($eventCount)" // il titolo è reattivo: header, tooltip e finestra mobile si aggiornano
+
+            // badge sul pulsante: eventi non ancora visti, azzerato quando il log viene mostrato
+            if (log.visibleOnScreen) {
+                unseenEvents = 0
+            } else {
+                unseenEvents++
+            }
+            log.setBadgeCount(unseenEvents)
         }
     }
 
@@ -276,6 +287,12 @@ private fun windowsMenu(workspace: Workspace, registry: Map<String, DemoTool>) =
                 isEnabled = workspace.getDock("properties.view")?.floating == false
                 addActionListener { workspace.getDock("properties.view")?.makeFloat() }
             })
+
+            workspace.getDock("properties.view")?.let { properties ->
+                add(JCheckBoxMenuItem("Badge su Properties", properties.badge != null).apply {
+                    addActionListener { properties.badge = if (isSelected) "" else null } // "" = punto
+                })
+            }
 
             add(JMenuItem("Riduci tutti i lati").apply {
                 addActionListener {

@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Badges on toolbar buttons**: `AbstractDock.badge` (text, or `""` for a dot), `setBadgeCount(n)` and
+  `badgeColor`; theme colors `kdock.badge.background` and `kdock.badge.foreground`. Badges can be set
+  from any thread.
+
 ## [2.0.2] - 2026-12-12
 
 ### Fixed

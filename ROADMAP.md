@@ -27,7 +27,7 @@ Effort: **S** small, **M** medium, **L** large.
 ## Graphics
 
 - [ ] **Open/close animation** (S) — short, optional divider animation through `javax.swing.Timer`.
-- [ ] **Badges on buttons** (S) — counter or dot for notifications, e.g. `dock.badge = "3"`.
+- [x] **Badges on buttons** — `dock.badge = "3"`, `""` for a dot, `setBadgeCount(n)`, `badgeColor`.
 - [ ] **Header options menu** (S) — a ⋮ button exposing the context menu actions (Float, Move to, ...).
 - [ ] **Drop indicators while dragging** (M–L) — highlight the target zones; pairs with toolbar drag & drop.
 

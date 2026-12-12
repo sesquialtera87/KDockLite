@@ -181,6 +181,8 @@ By targeting the custom `"kdock.*"` property keys before building your UI, you c
 | `kdock.header.activeBackground` | `Color` | Header background of the dock owning the keyboard focus (defaults to a tint of the accent color). |
 | `kdock.header.separatorColor`   | `Color` | Color of the line between header and content (defaults to `Component.borderColor`).            |
 | `kdock.header.showSeparator`    | `Boolean` | Set to `false` to remove the header separator line.                                          |
+| `kdock.badge.background`       | `Color` | Badge color of the toolbar buttons (defaults to `Actions.Red`).                                |
+| `kdock.badge.foreground`       | `Color` | Badge text color (defaults to white).                                                          |
 
 Icons and colors are re-read when the Look-and-Feel changes (e.g. after `FlatLaf.updateUI()`),
 so switching between light and dark themes at runtime is fully supported.
@@ -197,6 +199,17 @@ so switching between light and dark themes at runtime is fully supported.
 - **Toolbar icons**: buttons show the dock `smallIcon` (falling back to `largeIcon`); use
   `toolbarIconStyle(ToolbarIconStyle.LARGE)` in the builder, or `workspace.toolbarIconStyle` at runtime,
   to show the larger header icon instead.
+- **Badges**: `dock.badge = "3"` paints a small label on the toolbar button of the dock, `dock.badge = ""`
+  a dot, `null` removes it; `dock.setBadgeCount(n)` shows a counter (`0` removes it, above 99 shows `99+`)
+  and `dock.badgeColor` overrides the theme color. Badges can be set from any thread, e.g.:
+
+  ```kotlin
+  workspace.addDockListener { e ->
+      if (e.type == DockEventType.SHOWN && e.dock === console) console.badge = null // seen
+  }
+  // from a background task
+  if (!console.visibleOnScreen) console.setBadgeCount(++unread)
+  ```
 - **Keyboard shortcuts**: override `AbstractDock.accelerator` to toggle a dock from anywhere in its window.
 - **Active dock**: the header of the dock containing the keyboard focus is highlighted;
   double-clicking a header collapses its side.

@@ -675,14 +675,20 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
             }
             putValue(SMALL_ICON, icon ?: fallbackIcon)
             putValue(ACCELERATOR_KEY, accelerator)
+            putValue(BADGE_KEY, dock.badge)
+            putValue(BADGE_COLOR_KEY, dock.badgeColor)
         }
 
         fun dispose() = dock.removePropertyChangeListener(listener)
 
         override fun actionPerformed(e: ActionEvent) = side.toggle(dock)
 
-        private companion object {
-            val OBSERVED_PROPERTIES = setOf("title", "tooltip", "smallIcon", "largeIcon")
+        companion object {
+            /** Action keys carrying the dock badge to [DockButton]. */
+            const val BADGE_KEY = "kdock.badge"
+            const val BADGE_COLOR_KEY = "kdock.badgeColor"
+
+            private val OBSERVED_PROPERTIES = setOf("title", "tooltip", "smallIcon", "largeIcon", "badge", "badgeColor")
         }
     }
 
@@ -717,7 +723,7 @@ class DockSide(val workspace: Workspace, val split: FlatSplitPane, val sideLocat
         /**
          * Creates the theme-aware toggle button representing a dock inside a side toolbar.
          */
-        internal fun createDockButton(dock: AbstractDock, parent: DockSide) = FlatToggleButton().apply {
+        internal fun createDockButton(dock: AbstractDock, parent: DockSide) = DockButton().apply {
             action = DockToolAction(dock, parent)
             hideActionText = true
             alignmentX = 0.5f

@@ -125,6 +125,55 @@ abstract class AbstractDock : JPanel() {
     /** Icon shown inside the dock header, next to the title. */
     open var largeIcon: Icon? by swingProperty(this, null)
 
+    @Volatile
+    private var badgeValue: String? = null
+
+    @Volatile
+    private var badgeColorValue: Color? = null
+
+    /**
+     * Badge painted on the toolbar button of this dock, e.g. to signal new content while it is hidden:
+     * `null` shows no badge, an empty string a dot, any other text a small label (keep it short, one to
+     * three characters). See also [setBadgeCount].
+     *
+     * It can be set from any thread: the change is applied, and the `badge` property change fired, on the EDT.
+     */
+    var badge: String?
+        get() = badgeValue
+        set(value) = onEdt {
+            val old = badgeValue
+            if (old != value) {
+                badgeValue = value
+                firePropertyChange("badge", old, value)
+            }
+        }
+
+    /**
+     * Background color of the badge, or `null` for the theme color (`kdock.badge.background`, by default
+     * `Actions.Red`). Like [badge], it can be set from any thread.
+     */
+    var badgeColor: Color?
+        get() = badgeColorValue
+        set(value) = onEdt {
+            val old = badgeColorValue
+            if (old != value) {
+                badgeColorValue = value
+                firePropertyChange("badgeColor", old, value)
+            }
+        }
+
+    /**
+     * Shows [count] as the badge: `0` or less removes it, values above [max] are shown as "[max]+".
+     */
+    @JvmOverloads
+    fun setBadgeCount(count: Int, max: Int = 99) {
+        badge = when {
+            count <= 0 -> null
+            count > max -> "$max+"
+            else -> count.toString()
+        }
+    }
+
     /** The side currently hosting this dock, or `null` if the dock is not registered into a workspace. */
     var side: DockSide? = null
         internal set
