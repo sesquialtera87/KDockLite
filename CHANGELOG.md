@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-12
+
+### Fixed
+- The 2.0.0 tag did not build (and therefore was not available on JitPack): a regression test
+  still used `Pair` instead of `DockInfo`.
+
 ## [2.0.0] - 2026-12-12
 
 A robustness overhaul of the docking framework, plus new interaction features.
