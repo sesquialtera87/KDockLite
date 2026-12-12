@@ -169,6 +169,11 @@ Saving and loading the user's customized sidebar state layout requires just a si
 Files are written atomically, and floating windows saved on a monitor that is no longer available are
 re-centered on the main window.
 
+Docks closed by the user (*Hide*) are remembered in the layout (`workspace.closedDockIds`): restoring it
+does not bring them back, even if the builder docks them at startup. Docks that are neither in the saved
+layout nor closed (e.g. added by a newer version of the application) are docked at their preferred side.
+`workspace.dock(id)` reopens a closed dock.
+
 ```kotlin
 val configFile = File("user-layout.properties")
 

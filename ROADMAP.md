@@ -17,7 +17,7 @@ Effort: **S** small, **M** medium, **L** large.
 
 ## Layout and persistence
 
-- [ ] **Hidden docks persistence** (S) — save the docks closed by the user, so that restoring a layout can tell
+- [x] **Hidden docks persistence** (S) — save the docks closed by the user, so that restoring a layout can tell
   "closed by the user" from "new in this application version" (today both are docked again).
 - [ ] **Named layouts / perspectives** (S) — `saveLayout("debug")` / `restoreLayout("debug")` in memory and on file.
 - [ ] **Proportional divider locations** (S) — store ratios instead of pixels, so layouts adapt to a different
@@ -44,7 +44,7 @@ Effort: **S** small, **M** medium, **L** large.
 
 ## Suggested order
 
-1. Hidden docks persistence, rotated titles, named layouts.
+1. ~~Hidden docks persistence~~ (done), rotated titles, named layouts.
 2. Workspace actions, Java-friendly builder.
 3. ~~Toolbar drag & drop~~ (done).
 4. Several visible docks per side (2.0).

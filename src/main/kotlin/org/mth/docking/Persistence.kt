@@ -60,7 +60,9 @@ data class WorkspaceState(
     val leftDividerLocation: Int,
     val rightDividerLocation: Int,
     val southDividerLocation: Int,
-    val floatingDocks: List<FloatingDockState> = emptyList()
+    val floatingDocks: List<FloatingDockState> = emptyList(),
+    /** Ids of the docks closed by the user: they are not docked again when the layout is restored. */
+    val hiddenDockIds: List<String> = emptyList()
 )
 
 /**
@@ -75,6 +77,7 @@ fun WorkspaceState.toProperties(): Properties = Properties().apply {
     add("southDividerLocation", southDividerLocation)
 
     add("floating.dock", floatingDocks.map { it.id }.toListValue())
+    add("hidden.dockIds", hiddenDockIds.toListValue())
 
     putAll(leftSide.toProperties("left"))
     putAll(rightSide.toProperties("right"))
@@ -167,7 +170,8 @@ fun Properties.toWorkspaceState(): WorkspaceState {
         leftDividerLocation = getProperty("leftDividerLocation")?.toIntOrNull() ?: -1,
         rightDividerLocation = getProperty("rightDividerLocation")?.toIntOrNull() ?: -1,
         southDividerLocation = getProperty("southDividerLocation")?.toIntOrNull() ?: -1,
-        floatingDocks = floatingDocks
+        floatingDocks = floatingDocks,
+        hiddenDockIds = getList("hidden.dockIds")
     )
 }
 

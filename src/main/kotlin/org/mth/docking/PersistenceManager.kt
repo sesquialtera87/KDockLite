@@ -145,7 +145,8 @@ object PersistenceManager {
             leftDividerLocation = workspace.leftSplit.dividerLocation,
             rightDividerLocation = workspace.rightSplit.dividerLocation,
             southDividerLocation = workspace.southSplit.dividerLocation,
-            floatingDocks = floatingDocks
+            floatingDocks = floatingDocks,
+            hiddenDockIds = workspace.closedDockIds.toList()
         )
     }
 
@@ -178,6 +179,9 @@ object PersistenceManager {
         val previousIds = workspace.docks.map { it.id }
         workspace.docks.forEach { it.undock() }
 
+        // the closed docks are the saved ones: docking a dock below removes it from the set
+        workspace.resetClosedDocks(state.hiddenDockIds)
+
         // 2. Re-dock components to their saved sides using the factory
         restoreSideDocks(workspace, state.leftSide, SwingConstants.WEST)
         restoreSideDocks(workspace, state.rightSide, SwingConstants.EAST)
@@ -208,12 +212,14 @@ object PersistenceManager {
                 ?.let { side.showComponent(it) }
         }
 
-        // 5. Docks unknown to the saved layout (e.g. added by a newer version of the application)
+        // 5. Docks unknown to the saved layout (e.g. added by a newer version of the application);
+        //    the ones closed by the user stay closed
         val savedIds = buildSet {
             addAll(state.leftSide.dockIds)
             addAll(state.rightSide.dockIds)
             addAll(state.southSide.dockIds)
             state.floatingDocks.forEach { add(it.id) }
+            addAll(state.hiddenDockIds)
         }
         previousIds.filterNot { it in savedIds }.forEach { workspace.dock(it) }
 
